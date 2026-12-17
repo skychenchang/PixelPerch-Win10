@@ -297,8 +297,11 @@ fn adopt_missing(shared: &Shared) {
 /// Takes the icons only Explorer holds; how many.
 fn adopt_from(shared: &Shared, explorer: HWND) -> usize {
     // Not under the lock: Explorer may be slow, and apps may be adding.
-    let known: Vec<TrayId> = lock(&shared.store).icons().iter().map(|i| i.id).collect();
-    let found = held::missing_icons(&settings::read_settings(), explorer, &known);
+    let (known, known_exes): (Vec<TrayId>, Vec<String>) = {
+        let store = lock(&shared.store);
+        (store.icons().iter().map(|i| i.id).collect(), store.icons().iter().map(|i| i.exe.to_ascii_lowercase()).collect())
+    };
+    let found = held::missing_icons(&settings::read_settings(), explorer, &known, &known_exes);
     let mut hwnds = Vec::new();
     let mut added = 0;
     for icon in found {

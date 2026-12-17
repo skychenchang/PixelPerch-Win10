@@ -43,20 +43,25 @@ impl<I: Clone> TrayStore<I> {
             (NIM_ADD, None) => {
                 // A program that adds its icon from another window replaces
                 // the copy taken from Explorer's toolbar.
-                let same_exe: Vec<TrayId> = self
+                let adopted_same: Vec<TrayId> = self
+                    .adopted
+                    .iter()
+                    .filter(|a| self.icons.iter().find(|t| t.id == **a).is_some_and(|t| t.exe.eq_ignore_ascii_case(exe)))
+                    .cloned()
+                    .collect();
+                let replaced: Vec<TrayId> = self
                     .adopted
                     .iter()
                     .filter(|a| {
-                        self.icons
-                            .iter()
-                            .find(|t| t.id == **a)
-                            .is_some_and(|t| t.exe.eq_ignore_ascii_case(exe) && (t.uid == m.uid || m.guid.is_some()))
+                        self.icons.iter().find(|t| t.id == **a).is_some_and(|t| {
+                            t.exe.eq_ignore_ascii_case(exe) && (t.uid == m.uid || m.guid.is_some() || adopted_same.len() == 1)
+                        })
                     })
                     .cloned()
                     .collect();
-                if !same_exe.is_empty() {
-                    self.icons.retain(|t| !same_exe.contains(&t.id));
-                    self.adopted.retain(|a| !same_exe.contains(a));
+                if !replaced.is_empty() {
+                    self.icons.retain(|t| !replaced.contains(&t.id));
+                    self.adopted.retain(|a| !replaced.contains(a));
                 }
                 let blank = TrayIcon {
                     id,

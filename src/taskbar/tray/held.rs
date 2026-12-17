@@ -73,11 +73,11 @@ pub fn click_message(lets_in: &mut dyn FnMut(u32) -> bool) -> Option<u32> {
 
 /// Every icon Explorer holds that isn't among `known`. Runs on a thread of
 /// its own (it waits for Explorer, and sets up COM for the pictures).
-pub fn missing_icons(settings: &[IconSetting], explorer: HWND, known: &[TrayId]) -> Vec<Icon> {
+pub fn missing_icons(settings: &[IconSetting], explorer: HWND, known: &[TrayId], known_exes: &[String]) -> Vec<Icon> {
     // Windows 10 has no NotifyIconSettings; its Explorer keeps the icons in
     // the tray toolbar instead.
     if !crate::support::is_windows_11() {
-        return missing_icons_10(explorer, settings, known);
+        return missing_icons_10(explorer, settings, known, known_exes);
     }
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let icons = find_missing(settings, explorer, known);
@@ -181,7 +181,7 @@ fn extract_icon(exe: &str) -> Option<Arc<OwnedIcon>> {
     (n > 0 && !small.0.is_null()).then(|| Arc::new(OwnedIcon::new(small)))
 }
 
-fn missing_icons_10(explorer: HWND, settings: &[IconSetting], known: &[TrayId]) -> Vec<Icon> {
+fn missing_icons_10(explorer: HWND, settings: &[IconSetting], known: &[TrayId], known_exes: &[String]) -> Vec<Icon> {
     let mut out: Vec<Icon> = Vec::new();
     let mut explorer_pid = 0u32;
     unsafe { GetWindowThreadProcessId(explorer, Some(&mut explorer_pid)) };
@@ -222,14 +222,29 @@ fn missing_icons_10(explorer: HWND, settings: &[IconSetting], known: &[TrayId]) 
             if known.contains(&id) || out.iter().any(|i| i.id == id) {
                 continue;
             }
-            let exe = sys::exe_path(owner).unwrap_or_default();
+            // TB_GETBUTTONTEXTW takes the command id, not the index.
+            let button_tip = remote.button_text(toolbar, button.idCommand as u32 as usize);
+            let mut exe = sys::exe_path(owner).unwrap_or_default();
+            // A protected app's path can't be read; the icon stream knows it.
+            if exe.is_empty() {
+                let by_tip = settings.iter().find(|s| s.uid == Some(data.uid) && !button_tip.is_empty() && s.tip == button_tip);
+                let by_uid = settings.iter().find(|s| s.uid == Some(data.uid));
+                if let Some(s) = by_tip.or(by_uid) {
+                    exe = s.exe.clone();
+                }
+            }
             if exe.to_ascii_lowercase().ends_with("\\explorer.exe") {
                 continue;
             }
-            // TB_GETBUTTONTEXTW takes the command id, not the index.
+            // Once the app has added its icon (maybe from another window),
+            // Explorer's toolbar copy is stale: adopting it again would ask
+            // the app again and pile up duplicates.
+            if !exe.is_empty() && known_exes.iter().any(|e| e.eq_ignore_ascii_case(&exe)) {
+                continue;
+            }
             let mut tip = tip_for(settings, None, data.uid, &exe).to_string();
             if tip.is_empty() {
-                tip = remote.button_text(toolbar, button.idCommand as u32 as usize);
+                tip = button_tip;
             }
             out.push(Icon {
                 id,
@@ -249,7 +264,10 @@ fn missing_icons_10(explorer: HWND, settings: &[IconSetting], known: &[TrayId]) 
     let windows = all_windows();
     for s in settings {
         let Some(uid) = s.uid else { continue };
-        if s.promoted || out.iter().any(|i| i.uid == uid && i.exe.eq_ignore_ascii_case(&s.exe)) {
+        if s.promoted
+            || out.iter().any(|i| i.uid == uid && i.exe.eq_ignore_ascii_case(&s.exe))
+            || known_exes.iter().any(|e| e.eq_ignore_ascii_case(&s.exe))
+        {
             continue;
         }
         let hwnds: Vec<u32> = candidates(s, &windows).iter().filter(|w| !known.contains(&TrayId::Window(w.hwnd, uid))).map(|w| w.hwnd).collect();
@@ -499,7 +517,7 @@ mod tests {
     #[ignore]
     fn live_held_icons_are_found() {
         let explorer = crate::taskbar::explorer::explorer_main_tray().expect("taskbar");
-        let icons = missing_icons(&super::super::settings::read_settings(), explorer, &[]);
+        let icons = missing_icons(&super::super::settings::read_settings(), explorer, &[], &[]);
         let n = |f: &dyn Fn(&Icon) -> bool| icons.iter().filter(|i| f(i)).count();
         println!("held {}, with picture {}, with tip {}, clickable {}", icons.len(), n(&|i| i.icon.is_some()), n(&|i| !i.tip.is_empty()), n(&|i| i.callback != 0));
         assert!(!icons.is_empty());
