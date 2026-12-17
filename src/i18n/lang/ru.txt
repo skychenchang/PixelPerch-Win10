@@ -718,3 +718,8 @@ Frequent	Частые
 Pinned	Закреплённые
 Tray icons	Значки в трее
 Hidden	Скрыт
+Apps	Приложения
+Add app	Добавить приложение
+No apps yet	Приложений пока нет
+Back	Назад
+No apps found	Приложения не найдены

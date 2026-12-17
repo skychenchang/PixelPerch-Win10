@@ -718,3 +718,8 @@ Frequent	자주 사용
 Pinned	고정됨
 Tray icons	트레이 아이콘
 Hidden	숨김
+Apps	앱
+Add app	앱 추가
+No apps yet	아직 앱이 없습니다
+Back	뒤로
+No apps found	앱을 찾을 수 없습니다

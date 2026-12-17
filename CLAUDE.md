@@ -74,7 +74,7 @@ comments and order stay.
 | `app.rs`, `layout.rs`, `presence.rs`, `monitors.rs` | the island: sizes, when it hides, goes slim or opens, which screen |
 | `window/` | the overlay window, tray icon, hotkeys, keyboard hooks, watching other windows |
 | `render/`, `ui/` | compositor visuals, devices, pictures; painter, tabs, text field, logos |
-| `music/`, `search/`, `ai/`, `calendar/` (with reminders), `todo/`, `notes/`, `widgets/`, `wallpaper/`, `tools/`, `shelf/`, `taskmgr/`, `screentime/`, `clipboard/`, `notifications/`, `controls/` | one per tab |
+| `music/`, `search/`, `ai/`, `launcher/`, `calendar/` (with reminders), `todo/`, `notes/`, `widgets/`, `wallpaper/`, `tools/`, `shelf/`, `taskmgr/`, `screentime/`, `clipboard/`, `notifications/`, `controls/` | one per tab |
 | `popups/` | volume, brightness, Caps Lock and so on, and keeping Windows' own popups away |
 | `preview/` | Space on a file in Explorer |
 | `taskbar/` | the dock |

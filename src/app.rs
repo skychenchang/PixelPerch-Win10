@@ -377,6 +377,7 @@ fn make_panel(id: PanelId, tx: &EventSender) -> Box<dyn Panel> {
     match id {
         PanelId::Music => Box::new(MusicPanel::new(tx.clone())),
         PanelId::Ai => Box::new(crate::ai::panel::AiPanel::default()),
+        PanelId::Apps => Box::new(crate::launcher::panel::LauncherPanel::new()),
         PanelId::Calendar => Box::new(crate::calendar::panel::CalendarPanel::new(tx)),
         PanelId::Todo => Box::new(crate::todo::panel::TodoPanel::new()),
         PanelId::Notes => Box::new(crate::notes::panel::NotesPanel::new()),
@@ -1507,6 +1508,9 @@ impl App {
             AppEvent::Tool(n) => {
                 self.on_tool(&n);
                 self.route_to_panels(&AppEvent::Tool(n));
+            }
+            AppEvent::Launcher(n) => {
+                self.route_to_panels(&AppEvent::Launcher(n));
             }
             AppEvent::Shelf(n) => {
                 self.on_shelf(&n);

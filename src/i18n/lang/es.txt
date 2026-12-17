@@ -718,3 +718,8 @@ Frequent	Frecuentes
 Pinned	Anclados
 Tray icons	Iconos de bandeja
 Hidden	Oculta
+Apps	Apps
+Add app	Añadir app
+No apps yet	Aún no hay apps
+Back	Atrás
+No apps found	No se encontraron apps

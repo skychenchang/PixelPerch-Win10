@@ -110,6 +110,7 @@ in **Settings, General**.
 |---|---|
 | **Music**: whatever plays on your PC, with a seek bar, volume and, if you like, synced lyrics. The closed island can show the time beside the music.<br>![Music](docs/pictures/music.png) | **Search** (Alt+Space): apps, settings and files. With nothing typed, the last 10 things you opened.<br>![Search](docs/pictures/search.png) |
 | **AI**: ChatGPT, Claude, Gemini and others, one click away in your browser.<br>![AI](docs/pictures/ai.png) | **Calendar**: the month, and reminders. Write "call mum 6pm", and the island tells you then.<br>![Calendar](docs/pictures/calendar.png) |
+| **Apps**: a launcher of your own. Add any program or Start Menu app, then start it with one click. | |
 | **Notes**: write something down. It is saved by itself.<br>![Notes](docs/pictures/notes.png) | **File shelf**: drop files on the island, go to another folder or app, and drag them out again.<br>![File shelf](docs/pictures/shelf.png) |
 | **Widgets**: weather, your drives and a timer.<br>![Widgets](docs/pictures/widgets.png) | **Wallpapers**: sections such as Calm, Nature and Space, cut to your screen. "Daily" brings a new one every day.<br>![Wallpapers](docs/pictures/wallpapers.png) |
 | **Tools**: screenshots, and files into other formats.<br>![Tools](docs/pictures/tools.png) | **Task Manager**: what your PC is doing, and an ✕ to end an app.<br>![Task Manager](docs/pictures/taskmgr.png) |
@@ -295,6 +296,7 @@ the Store has a folder of its own, which **Settings, Data & about** opens.
 |---|---|
 | Settings | `config.toml` |
 | Clipboard history (at most 200 items; pictures at most 200 MB) | `clipboard\` |
+| The apps added on the Apps tab | `apps.json` |
 | Screenshots, until you delete them | `screenshots\` |
 | Wallpapers you picked, and a copy of your own one | `wallpapers\` |
 | The last things opened from Search | `search.json` |

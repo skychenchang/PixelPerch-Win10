@@ -718,3 +718,8 @@ Frequent	よく使う
 Pinned	ピン留め済み
 Tray icons	トレイアイコン
 Hidden	非表示
+Apps	アプリ
+Add app	アプリを追加
+No apps yet	アプリはまだありません
+Back	戻る
+No apps found	アプリが見つかりません

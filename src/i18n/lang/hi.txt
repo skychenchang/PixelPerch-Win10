@@ -718,3 +718,8 @@ Frequent	बार-बार
 Pinned	पिन किए गए
 Tray icons	ट्रे आइकन
 Hidden	छिपा हुआ
+Apps	ऐप्स
+Add app	ऐप जोड़ें
+No apps yet	अभी कोई ऐप नहीं
+Back	वापस
+No apps found	कोई ऐप नहीं मिला

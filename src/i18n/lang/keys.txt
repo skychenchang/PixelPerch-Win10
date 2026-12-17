@@ -14,6 +14,7 @@ Activation
 Add a reminder, e.g. Meeting 15:30
 Add a task, e.g. Pay rent friday
 Add a time, like 6pm or tomorrow
+Add app
 Add your own
 Airplane mode
 All
@@ -26,6 +27,7 @@ Animation speed
 Anime
 App
 Appearance
+Apps
 Apps listed in the Task Manager tab
 Apps not kept
 Apps on each screen
@@ -36,6 +38,7 @@ Assistants
 Auto
 Auto-hide
 Automatic
+Back
 Background
 Battery opens
 Behaviour
@@ -310,6 +313,8 @@ No AI apps found on this PC.
 No Wi-Fi adapter
 No app is playing sound
 No app matches
+No apps found
+No apps yet
 No lyrics for this track
 No matches
 No more fit

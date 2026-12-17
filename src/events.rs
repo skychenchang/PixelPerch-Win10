@@ -103,6 +103,8 @@ pub enum AppEvent {
     Preview(crate::preview::News),
     /// For the Tools tab.
     Tool(crate::tools::News),
+    /// For the Apps tab.
+    Launcher(crate::launcher::News),
     Shelf(crate::shelf::News),
     /// Take a screenshot once the island is out of the way: of the whole
     /// screen, or of what is picked.

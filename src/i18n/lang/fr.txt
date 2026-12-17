@@ -718,3 +718,8 @@ Frequent	Fréquents
 Pinned	Épinglés
 Tray icons	Icônes de notification
 Hidden	Masqué
+Apps	Apps
+Add app	Ajouter une app
+No apps yet	Aucune app pour l’instant
+Back	Retour
+No apps found	Aucune app trouvée

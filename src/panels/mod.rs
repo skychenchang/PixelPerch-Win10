@@ -14,6 +14,7 @@ use crate::ui::painter::Painter;
 pub enum PanelId {
     Music,
     Ai,
+    Apps,
     Calendar,
     Todo,
     Notes,
@@ -34,6 +35,7 @@ impl PanelId {
         match self {
             PanelId::Music => "music",
             PanelId::Ai => "ai",
+            PanelId::Apps => "apps",
             PanelId::Calendar => "calendar",
             PanelId::Todo => "todo",
             PanelId::Notes => "notes",
@@ -54,6 +56,7 @@ impl PanelId {
         match s.to_ascii_lowercase().as_str() {
             "music" => Some(PanelId::Music),
             "ai" => Some(PanelId::Ai),
+            "apps" => Some(PanelId::Apps),
             "calendar" => Some(PanelId::Calendar),
             "todo" => Some(PanelId::Todo),
             "notes" => Some(PanelId::Notes),
@@ -76,6 +79,7 @@ impl PanelId {
         match self {
             PanelId::Music => k!("Music"),
             PanelId::Ai => k!("AI"),
+            PanelId::Apps => k!("Apps"),
             PanelId::Calendar => k!("Calendar"),
             PanelId::Todo => k!("Todo"),
             PanelId::Notes => k!("Notes"),
@@ -97,6 +101,7 @@ impl PanelId {
         match self {
             PanelId::Music => '\u{E8D6}',
             PanelId::Ai => '\u{E99A}',
+            PanelId::Apps => '\u{E71D}',
             PanelId::Calendar => '\u{E787}',
             PanelId::Todo => '\u{E73A}',
             PanelId::Notes => '\u{E70B}',

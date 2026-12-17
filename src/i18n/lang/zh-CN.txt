@@ -718,3 +718,8 @@ Frequent	常用
 Pinned	已固定
 Tray icons	托盘图标
 Hidden	隐藏
+Apps	应用
+Add app	添加应用
+No apps yet	还没有应用
+Back	返回
+No apps found	未找到应用

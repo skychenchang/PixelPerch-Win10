@@ -718,3 +718,8 @@ Frequent	Häufig
 Pinned	Angeheftet
 Tray icons	Tray-Symbole
 Hidden	Ausgeblendet
+Apps	Apps
+Add app	App hinzufügen
+No apps yet	Noch keine Apps
+Back	Zurück
+No apps found	Keine Apps gefunden

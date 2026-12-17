@@ -718,3 +718,8 @@ Frequent	Thường dùng
 Pinned	Đã ghim
 Tray icons	Biểu tượng khay hệ thống
 Hidden	Ẩn
+Apps	Ứng dụng
+Add app	Thêm ứng dụng
+No apps yet	Chưa có ứng dụng nào
+Back	Quay lại
+No apps found	Không tìm thấy ứng dụng

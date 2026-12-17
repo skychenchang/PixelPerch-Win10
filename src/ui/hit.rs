@@ -27,6 +27,8 @@ pub enum Action {
     Time(crate::screentime::panel::TimeAction),
     /// Opens an assistant from the AI tab.
     Ai(usize),
+    /// The Apps tab.
+    Launcher(crate::launcher::panel::LauncherAction),
     /// One of the places the empty Music tab offers.
     Listen(usize),
     /// The music panel's volume bar (a drag region).

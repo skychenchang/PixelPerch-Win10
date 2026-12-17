@@ -718,3 +718,8 @@ Frequent	Sık kullanılanlar
 Pinned	Sabitlenenler
 Tray icons	Tepsi simgeleri
 Hidden	Gizli
+Apps	Uygulamalar
+Add app	Uygulama ekle
+No apps yet	Henüz uygulama yok
+Back	Geri
+No apps found	Uygulama bulunamadı
