@@ -723,3 +723,5 @@ Add app	앱 추가
 No apps yet	아직 앱이 없습니다
 Back	뒤로
 No apps found	앱을 찾을 수 없습니다
+New folder	새 폴더
+Search apps	앱 검색

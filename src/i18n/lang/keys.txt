@@ -301,6 +301,7 @@ Network and internet
 Network on the dock
 Network speed always shown
 Never
+New folder
 New note
 New notifications drop down from the island
 New notifications from your apps show up here
@@ -459,6 +460,7 @@ Screenshot key
 Screenshot taken
 Scroll over the dock to turn the volume
 Search
+Search apps
 Search key
 Search on the dock
 Search the web for “{}”

@@ -723,3 +723,5 @@ Add app	ऐप जोड़ें
 No apps yet	अभी कोई ऐप नहीं
 Back	वापस
 No apps found	कोई ऐप नहीं मिला
+New folder	नया फ़ोल्डर
+Search apps	ऐप्स खोजें

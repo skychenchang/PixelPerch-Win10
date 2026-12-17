@@ -723,3 +723,5 @@ Add app	Thêm ứng dụng
 No apps yet	Chưa có ứng dụng nào
 Back	Quay lại
 No apps found	Không tìm thấy ứng dụng
+New folder	Thư mục mới
+Search apps	Tìm ứng dụng

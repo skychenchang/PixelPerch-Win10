@@ -22,6 +22,9 @@ pub struct LauncherApp {
     pub name: String,
     /// A program's full path or a `shell:AppsFolder\…` id.
     pub target: String,
+    /// The folder it sits in, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 /// What the app-picking thread sends back.
@@ -48,7 +51,7 @@ pub fn app_from_path(path: &str) -> Option<LauncherApp> {
     let name = crate::taskbar::icons::shell_name(path)
         .filter(|s| !s.is_empty())
         .or_else(|| std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()))?;
-    Some(LauncherApp { name: name.chars().take(32).collect(), target: path.to_string() })
+    Some(LauncherApp { name: name.chars().take(32).collect(), target: path.to_string(), folder: None })
 }
 
 fn pick() -> Result<String> {

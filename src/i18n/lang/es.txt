@@ -723,3 +723,5 @@ Add app	Añadir app
 No apps yet	Aún no hay apps
 Back	Atrás
 No apps found	No se encontraron apps
+New folder	Nueva carpeta
+Search apps	Buscar apps

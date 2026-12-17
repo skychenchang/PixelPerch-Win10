@@ -723,3 +723,5 @@ Add app	Uygulama ekle
 No apps yet	Henüz uygulama yok
 Back	Geri
 No apps found	Uygulama bulunamadı
+New folder	Yeni klasör
+Search apps	Uygulama ara
