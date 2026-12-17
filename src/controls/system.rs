@@ -122,7 +122,11 @@ fn watch_saver_status() {
 }
 
 /// Energy saver's live status (WinRT's PowerManager can report a stale one).
+/// Windows 10 has no Energy saver switch.
 pub fn energy_saver() -> Option<bool> {
+    if crate::support::windows_build() < crate::support::WINDOWS_11_23H2 {
+        return None;
+    }
     watch_saver_status();
     saver_on(SAVER_STATUS.load(Ordering::Relaxed))
 }
@@ -142,6 +146,9 @@ pub fn publish_wnf(name: u64, data: &[u8]) -> Result<(), String> {
 
 /// Turns Energy saver on or off the way Windows' Settings switch does.
 pub fn set_energy_saver(on: bool) -> Result<(), String> {
+    if crate::support::windows_build() < crate::support::WINDOWS_11_23H2 {
+        return Err(crate::i18n::tr("Not supported on this Windows build").into());
+    }
     publish_wnf(WNF_ENERGY_SAVER_OVERRIDE, &saver_override(on).to_le_bytes())
 }
 
@@ -150,7 +157,7 @@ fn pids_of(exe: &str, procs: &mut ProcReader) -> Vec<u32> {
 }
 
 pub fn live_captions(procs: &mut ProcReader) -> bool {
-    !pids_of(LIVE_CAPTIONS_EXE, procs).is_empty()
+    crate::support::is_windows_11() && !pids_of(LIVE_CAPTIONS_EXE, procs).is_empty()
 }
 
 /// `name` inside the Windows System32 folder, as a full path, so a file of
@@ -162,7 +169,18 @@ pub fn system32(name: &str) -> Option<String> {
 }
 
 pub fn set_live_captions(on: bool, procs: &mut ProcReader) {
-    set_app_running(LIVE_CAPTIONS_EXE, on, procs);
+    if crate::support::is_windows_11() {
+        set_app_running(LIVE_CAPTIONS_EXE, on, procs);
+    }
+}
+
+/// Windows 11's Quick Settings flyout; Windows 10 opens its Wi-Fi page.
+pub fn open_networks() {
+    if crate::support::is_windows_11() {
+        open("ms-availablenetworks:");
+    } else {
+        open("ms-settings:network-wifi");
+    }
 }
 
 /// Starts a Windows app from System32, or closes its windows (as its own
@@ -194,7 +212,11 @@ pub fn set_app_running(exe: &str, on: bool, procs: &mut ProcReader) {
 }
 
 /// Nearby sharing on (any audience) or off; Some(false) when never set.
+/// Windows 10 has no Nearby sharing.
 pub fn nearby() -> Option<bool> {
+    if !crate::support::is_windows_11() {
+        return None;
+    }
     let mut v = 0u32;
     let mut len = size_of::<u32>() as u32;
     let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, CDP_KEY, NEAR_SHARE, RRF_RT_REG_DWORD, None, Some((&mut v as *mut u32).cast()), Some(&mut len)) };
@@ -202,6 +224,9 @@ pub fn nearby() -> Option<bool> {
 }
 
 pub fn set_nearby(on: bool) -> Result<(), String> {
+    if !crate::support::is_windows_11() {
+        return Err(crate::i18n::tr("Not supported on this Windows build").into());
+    }
     super::registry::write_number(CDP_KEY, NEAR_SHARE, if on { NEAR_SHARE_MY_DEVICES } else { 0 })
 }
 

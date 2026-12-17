@@ -27,8 +27,20 @@ use windows::core::{Error, HRESULT, HSTRING, PCWSTR, Result, w};
 
 use crate::log;
 
-const PACKAGE: &[u8] = include_bytes!("../../package/pixelperch.msix");
-const CERTIFICATE: &[u8] = include_bytes!("../../package/pixelperch.cer");
+/// Windows 11 keeps the original package and certificate.
+const PACKAGE_11: &[u8] = include_bytes!("../../package/pixelperch.msix");
+const CERTIFICATE_11: &[u8] = include_bytes!("../../package/pixelperch.cer");
+/// Windows 10 uses its own package (MinVersion 19041) and certificate.
+const PACKAGE_10: &[u8] = include_bytes!("../../package/win10/pixelperch.msix");
+const CERTIFICATE_10: &[u8] = include_bytes!("../../package/win10/pixelperch.cer");
+
+fn package() -> &'static [u8] {
+    if crate::support::is_windows_11() { PACKAGE_11 } else { PACKAGE_10 }
+}
+
+fn certificate() -> &'static [u8] {
+    if crate::support::is_windows_11() { CERTIFICATE_11 } else { CERTIFICATE_10 }
+}
 /// As in package\content\AppxManifest.xml.
 const NAME: &str = "PixelPerch.Personal";
 const PUBLISHER: &str = "CN=PixelPerch Dev";
@@ -72,7 +84,7 @@ impl Store {
 
     fn has_ours(&self) -> bool {
         unsafe {
-            let ours = CertCreateCertificateContext(X509_ASN_ENCODING, CERTIFICATE);
+            let ours = CertCreateCertificateContext(X509_ASN_ENCODING, certificate());
             if ours.is_null() {
                 return false;
             }
@@ -118,7 +130,7 @@ pub fn trusted() -> bool {
 pub fn trust(on: bool) -> Result<()> {
     let s = Store::open(true)?;
     s.clear()?;
-    if on { unsafe { CertAddEncodedCertificateToStore(Some(s.0), X509_ASN_ENCODING, CERTIFICATE, CERT_STORE_ADD_REPLACE_EXISTING, None) } } else { Ok(()) }
+    if on { unsafe { CertAddEncodedCertificateToStore(Some(s.0), X509_ASN_ENCODING, certificate(), CERT_STORE_ADD_REPLACE_EXISTING, None) } } else { Ok(()) }
 }
 
 /// Runs this exe with `arg` as an administrator, and waits for it.
@@ -167,7 +179,7 @@ fn add(dir: &Path) -> Result<()> {
         PackageManager::new()?.RemovePackageAsync(&p.Id()?.FullName()?)?.join()?;
     }
     let file = std::env::temp_dir().join(format!("PixelPerch-{}.msix", std::process::id()));
-    std::fs::write(&file, PACKAGE).map_err(|e| Error::new(HRESULT(-1), e.to_string()))?;
+    std::fs::write(&file, package()).map_err(|e| Error::new(HRESULT(-1), e.to_string()))?;
     let uri = |p: &Path| Uri::CreateUri(&HSTRING::from(crate::tools::libre::address(p)));
     let done = (|| {
         let how = AddPackageOptions::new()?;
@@ -227,13 +239,24 @@ mod tests {
 
     #[test]
     fn the_package_is_the_one_in_the_manifest() {
-        let m = include_str!("../../package/content/AppxManifest.xml");
         let (a, b, c, d) = VERSION;
-        assert!(m.contains(&format!("Name=\"{NAME}\" Publisher=\"{PUBLISHER}\" Version=\"{a}.{b}.{c}.{d}\"")));
+        for m in [include_str!("../../package/content/AppxManifest.xml"), include_str!("../../package/win10/content/AppxManifest.xml")] {
+            assert!(m.contains(&format!("Name=\"{NAME}\" Publisher=\"{PUBLISHER}\" Version=\"{a}.{b}.{c}.{d}\"")));
+        }
         // The installed exe's manifest must name the same one.
         let exe = belonging(include_bytes!("../../res/app.manifest"), true).unwrap();
         assert!(String::from_utf8(exe).unwrap().contains(&format!("publisher=\"{PUBLISHER}\" packageName=\"{NAME}\"")));
         assert!(PUBLISHER.ends_with(&unsafe { SUBJECT.to_string() }.unwrap()));
+    }
+
+    #[test]
+    fn windows_10_package_targets_windows_10() {
+        let win11 = include_str!("../../package/content/AppxManifest.xml");
+        let win10 = include_str!("../../package/win10/content/AppxManifest.xml");
+        assert!(win11.contains("MinVersion=\"10.0.22000.0\""));
+        assert!(win10.contains("MinVersion=\"10.0.19041.0\""));
+        assert_ne!(PACKAGE_11, PACKAGE_10);
+        assert_ne!(CERTIFICATE_11, CERTIFICATE_10);
     }
 
     #[test]

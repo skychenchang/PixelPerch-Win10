@@ -46,9 +46,9 @@ use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPA
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::System::WinRT::{CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions};
-use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, FindWindowW, GetMessageW, MSG, PostMessageW, TranslateMessage};
+use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, FindWindowW, GetMessageW, MB_ICONERROR, MB_OK, MSG, MessageBoxW, PostMessageW, TranslateMessage};
 use windows::System::DispatcherQueueController;
-use windows::core::{Result, w};
+use windows::core::{HSTRING, Result, w};
 
 fn main() {
     if let Err(e) = run() {
@@ -87,6 +87,11 @@ fn run() -> Result<()> {
     let exe = std::env::current_exe().unwrap_or_default();
     if let Some(job) = setup::job(&exe, &args[1.min(args.len())..]) {
         std::process::exit(setup::run(job));
+    }
+    if !support::supported() {
+        let text = HSTRING::from(i18n::tr("PixelPerch needs Windows 10 version 2004 or later."));
+        unsafe { MessageBoxW(None, &text, w!("PixelPerch"), MB_OK | MB_ICONERROR) };
+        return Ok(());
     }
     let settings = args.iter().any(|a| a == "--settings");
     unsafe {

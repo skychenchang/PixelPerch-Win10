@@ -1,7 +1,8 @@
 # PixelPerch: notes for coding agents and contributors
 
 A Dynamic-Island-style notch and a taskbar replacement ("the dock") for
-Windows 11. One Rust program of about 3 MB, no framework, no web view. The
+Windows 10 (2004, build 19041 and later) and Windows 11. One Rust program of
+about 3 MB, no framework, no web view. The
 [README](README.md) says what it does for people; this file says how it works
 and what to watch out for. Keep it true: when you change something described
 here, change it here too.
@@ -176,8 +177,10 @@ Installing is per user: no administrator, an entry in `HKCU\...\Uninstall`, a
 Start menu shortcut, and the Run entry the app itself writes at its start.
 
 **Package identity** (`setup/identity.rs`). Reading notifications needs one. A
-small signed package (`package\pixelperch.msix`) with an "external location"
-gives it to the exe in its folder.
+small signed package with an "external location" gives it to the exe in its
+folder. Windows 11 uses `package\pixelperch.msix` and its certificate; Windows
+10 uses the separate `package\win10\pixelperch.msix` (MinVersion 19041) and its
+own certificate. Both keep the same identity name.
 
 - Windows ends every process of a package when the package is removed. So the
   setup must not belong to it: as built, the manifest names a package that
@@ -186,15 +189,31 @@ gives it to the exe in its folder.
 - The certificate's key was destroyed after signing (`make-package.ps1`), so
   trusting it can't be abused. A new package therefore means a new certificate
   and one more administrator question for everybody. Avoid changing
-  `package\content`.
+  `package\content` or `package\win10\content`.
+- `scripts\make-package.ps1 -Win10` builds only the Windows 10 package; without
+  the switch it rebuilds the Windows 11 one as before.
 - The setup runs in the downloads folder and asks for an administrator, so it
   loads DLLs only from System32 (`build.rs`, `setup::run`). Keep that.
 
+**Windows 10** (`support.rs` has the build checks). Windows 10 2004 (19041) is
+the floor because sparse packages need `uap10:AllowExternalContent` from 19041.
+The app checks the build at start and Setup refuses older ones. On Windows 10:
+Mica and host-backdrop glass are unavailable, so Settings/Setup paint their
+solid or aurora background and the island uses a denser tint; text and icons
+fall back to Segoe UI and Segoe MDL2 Assets; Explorer's volume OSD is a
+`NativeHWNDHost` window (Windows 11's is `XamlExplorerHostIslandWindow`), so
+both classes are hidden and the volume keys stay hooked while the island is
+open; Energy saver, Live captions, Nearby sharing and an unreadable Night light
+tile are left out; `ms-availablenetworks:` falls back to
+`ms-settings:network-wifi`; and without `NotifyIconSettings` every visible tray
+icon shows on the dock. Keep these runtime checks so one exe serves both.
+
 **Updates** (`src/update/`). 20 seconds after the start and then every ten
-minutes, the app reads `update.json` from the newest GitHub release. It holds
-the version, size, SHA-256 and an ECDSA P-256 signature over all three, checked
-with `res\update-key.txt`. A newer version is fetched, checked, and offered; it
-is installed only on a click.
+minutes, the app reads `update.json` from the newest GitHub release of this
+fork (`skychenchang/PixelPerch-Win10`). It holds the version, size, SHA-256 and
+an ECDSA P-256 signature over all three, checked with `res\update-key.txt`. A
+newer version is fetched, checked, and offered; it is installed only on a
+click.
 
 - `signed_text` in `update/offer.rs` and the text in `scripts\sign-update.ps1`
   must stay the same.
@@ -293,8 +312,9 @@ it.
   the tab row is full enough, and Windows and Search already cover sums.
 - **Declined in December 2026:** hover previews on the real desktop (Aero Peek,
   #75), more dock shortcuts and a default tab (#105: they make it messy), a
-  Fences-style organiser (#106), Windows 10 (#111), and starting before
-  Windows' own startup list (#109: it needs administrator rights). Files in
+  Fences-style organiser (#106), and starting before
+  Windows' own startup list (#109: it needs administrator rights). Upstream
+  also declined Windows 10 (#111); this fork adds it. Files in
   `package\` that sign or pack never come from a pull request.
   Also: a password for Notes (#125), a widget ecosystem (#126), dots for apps
   with several windows (#129), a Task View button (#132), moving the island or

@@ -16,7 +16,9 @@ use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, PeekMessageW,
     PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN, WM_QUIT,
@@ -50,6 +52,13 @@ pub fn take_key(vk: u32, taking: bool) -> Option<VolumeKey> {
         k if k == VK_VOLUME_MUTE.0 => Some(VolumeKey::Mute),
         _ => None,
     }
+}
+
+/// Whether `vk` is a media key. Windows 10 shows its media OSD for these;
+/// the key itself still goes through to the player.
+pub fn is_media_key(vk: u32) -> bool {
+    let Some(k) = u16::try_from(vk).ok() else { return false };
+    [VK_MEDIA_NEXT_TRACK.0, VK_MEDIA_PREV_TRACK.0, VK_MEDIA_STOP.0, VK_MEDIA_PLAY_PAUSE.0].contains(&k)
 }
 
 /// The level one key press moves to: the next even percent, as Windows does.
@@ -165,6 +174,10 @@ unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lParam points to the key's KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
+        // Windows 10 shows a media OSD on media keys; hide it while ours runs.
+        if !crate::support::is_windows_11() && is_media_key(k.vkCode) && matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
+            crate::popups::osd::keep_away(2000);
+        }
         if let Some(key) = take_key(k.vkCode, TAKING.load(Ordering::Relaxed)) {
             if matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
                 unsafe {
@@ -191,6 +204,16 @@ mod tests {
         assert_eq!(take_key(vk(VK_VOLUME_MUTE), true), Some(VolumeKey::Mute));
         assert_eq!(take_key(vk(VK_A), true), None);
         assert_eq!(take_key(vk(VK_VOLUME_UP), false), None);
+    }
+
+    #[test]
+    fn media_keys_are_recognised_but_not_swallowed() {
+        assert!(is_media_key(VK_MEDIA_PLAY_PAUSE.0 as u32));
+        assert!(is_media_key(VK_MEDIA_NEXT_TRACK.0 as u32));
+        assert!(is_media_key(VK_MEDIA_PREV_TRACK.0 as u32));
+        assert!(is_media_key(VK_MEDIA_STOP.0 as u32));
+        assert!(!is_media_key(VK_A.0 as u32));
+        assert_eq!(take_key(VK_MEDIA_PLAY_PAUSE.0 as u32, true), None);
     }
 
     #[test]

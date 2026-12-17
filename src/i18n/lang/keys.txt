@@ -405,7 +405,7 @@ PixelPerch is running
 PixelPerch is still in use: {}
 PixelPerch is still running and couldn't be closed: {}
 PixelPerch isn't in that folder any more
-PixelPerch needs Windows 11.
+PixelPerch needs Windows 10 version 2004 or later.
 PixelPerch's controls on the island, or Windows' quick settings
 PixelPerch's own dock
 Player to follow

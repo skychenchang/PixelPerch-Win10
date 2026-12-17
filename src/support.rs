@@ -1,6 +1,38 @@
 //! Features that some PCs or Windows builds don't offer: a control shows
 //! greyed out with the reason instead of breaking.
 
+/// The first Windows 10 build with sparse package support (2004).
+pub const MIN_BUILD: u32 = 19041;
+/// The first Windows 11.
+pub const WINDOWS_11: u32 = 22000;
+/// The first Windows 11 with host-backdrop glass for desktop windows (22H2).
+pub const WINDOWS_11_22H2: u32 = 22621;
+/// The first Windows 11 with Energy saver (23H2).
+pub const WINDOWS_11_23H2: u32 = 22631;
+
+/// The running Windows build, read once.
+pub fn windows_build() -> u32 {
+    use std::sync::OnceLock;
+    static BUILD: OnceLock<u32> = OnceLock::new();
+    *BUILD.get_or_init(|| {
+        use windows::Wdk::System::SystemServices::RtlGetVersion;
+        use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+        let mut v = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
+        let _ = unsafe { RtlGetVersion(&mut v) };
+        v.dwBuildNumber
+    })
+}
+
+/// Whether this Windows is new enough to run PixelPerch.
+pub fn supported() -> bool {
+    windows_build() >= MIN_BUILD
+}
+
+/// Whether this is Windows 11 (build 22000 or later).
+pub fn is_windows_11() -> bool {
+    windows_build() >= WINDOWS_11
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Support<T> {
     Available(T),

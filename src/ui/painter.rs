@@ -68,6 +68,24 @@ enum Family {
     Mono,
 }
 
+/// Whether a font file is present in Windows' Fonts folder. Windows 10 lacks
+/// Segoe UI Variable and Segoe Fluent Icons, so those fall back to Segoe UI
+/// and Segoe MDL2 Assets.
+fn font_installed(file: &'static str) -> bool {
+    use std::path::Path;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<&'static str, bool>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(v) = cache.lock().ok().and_then(|c| c.get(file).copied()) {
+        return v;
+    }
+    let found = std::env::var_os("WINDIR").map(|w| Path::new(&w).join("Fonts").join(file).is_file()).unwrap_or(false);
+    if let Ok(mut c) = cache.lock() {
+        c.insert(file, found);
+    }
+    found
+}
+
 /// Text formats are cached by (size, weight, family, align, single line,
 /// language): the language's locale picks the glyphs DirectWrite falls back to.
 #[derive(Default)]
@@ -164,8 +182,10 @@ impl Painter<'_> {
             return Some(f.clone());
         }
         let family = match fam {
-            Family::Text => w!("Segoe UI Variable Text"),
-            Family::Icon => w!("Segoe Fluent Icons"),
+            Family::Text if font_installed("SegUIVar.ttf") => w!("Segoe UI Variable Text"),
+            Family::Text => w!("Segoe UI"),
+            Family::Icon if font_installed("SegoeIcons.ttf") => w!("Segoe Fluent Icons"),
+            Family::Icon => w!("Segoe MDL2 Assets"),
             Family::Mono => w!("Consolas"),
         };
         unsafe {

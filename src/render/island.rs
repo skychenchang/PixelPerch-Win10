@@ -289,21 +289,30 @@ impl IslandVisual {
     pub fn set_theme(&mut self, t: &Theme) -> Result<()> {
         let c = &self.dev_compositor;
         match t.backdrop {
-            // Transparency effects off: Windows would paint the blur as a flat
-            // colour, so show the desktop through a denser tint instead.
-            Backdrop::Glass if !super::transparency_enabled() => {
+            // Transparency effects off, or Windows 10 without host backdrop:
+            // Windows would paint the blur as a flat colour (or not at all),
+            // so show the desktop through a denser tint instead.
+            Backdrop::Glass if !super::transparency_enabled() || !super::host_backdrop_enabled() => {
                 let tint: CompositionBrush = c.CreateColorBrushWithColor(color(super::glass_tint(t.tint, t.chosen)))?.cast()?;
                 self.backdrop.SetBrush(None::<&CompositionBrush>)?;
                 self.tint.SetBrush(&tint)?;
                 self.shoulders.set_brushes(&tint, None)?;
             }
-            Backdrop::Glass => {
-                let back: CompositionBrush = c.CreateHostBackdropBrush()?.cast()?;
-                let tint: CompositionBrush = c.CreateColorBrushWithColor(color(t.tint))?.cast()?;
-                self.backdrop.SetBrush(&back)?;
-                self.tint.SetBrush(&tint)?;
-                self.shoulders.set_brushes(&back, Some(&tint))?;
-            }
+            Backdrop::Glass => match c.CreateHostBackdropBrush() {
+                Ok(host) => {
+                    let back: CompositionBrush = host.cast()?;
+                    let tint: CompositionBrush = c.CreateColorBrushWithColor(color(t.tint))?.cast()?;
+                    self.backdrop.SetBrush(&back)?;
+                    self.tint.SetBrush(&tint)?;
+                    self.shoulders.set_brushes(&back, Some(&tint))?;
+                }
+                Err(_) => {
+                    let tint: CompositionBrush = c.CreateColorBrushWithColor(color(super::glass_tint(t.tint, t.chosen)))?.cast()?;
+                    self.backdrop.SetBrush(None::<&CompositionBrush>)?;
+                    self.tint.SetBrush(&tint)?;
+                    self.shoulders.set_brushes(&tint, None)?;
+                }
+            },
             Backdrop::Solid => {
                 let back: CompositionBrush = c.CreateColorBrushWithColor(color(t.tint))?.cast()?;
                 self.backdrop.SetBrush(&back)?;

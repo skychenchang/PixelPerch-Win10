@@ -69,6 +69,12 @@ pub fn is_promoted(s: &[IconSetting], guid: Option<u128>, uid: u32, exe: &str) -
     by_guid.or_else(by_exe).is_some_and(|x| x.promoted)
 }
 
+/// Whether an icon sits on the dock. Windows 10 has no NotifyIconSettings
+/// key, so there every visible icon is shown on the dock by default.
+pub fn shown_on_dock(win11: bool, s: &[IconSetting], guid: Option<u128>, uid: u32, exe: &str) -> bool {
+    !win11 || is_promoted(s, guid, uid, exe)
+}
+
 /// A GUID as `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`, in the same form the
 /// tray message carries it (its 16 bytes, little-endian).
 pub fn guid_from_text(s: &str) -> Option<u128> {
@@ -166,6 +172,15 @@ mod tests {
         let paths = s.iter().filter(|x| !x.exe.is_empty() && !x.exe.starts_with('{')).count();
         println!("settings {}, promoted {promoted}, with guid {guids}, with a program path {paths}", s.len());
         assert!(!s.is_empty());
+    }
+
+    #[test]
+    fn windows_10_shows_every_visible_icon_on_the_dock() {
+        let none: [IconSetting; 0] = [];
+        assert!(shown_on_dock(false, &none, None, 7, r"C:\A\a.exe"));
+        let s = [setting(None, Some(7), r"C:\A\a.exe", false)];
+        assert!(!shown_on_dock(true, &s, None, 7, r"C:\A\a.exe"));
+        assert!(shown_on_dock(false, &s, None, 7, r"C:\A\a.exe"));
     }
 
     #[test]

@@ -366,7 +366,7 @@ PixelPerch is running	PixelPerch は実行中です
 PixelPerch is still in use: {}	PixelPerch はまだ使用中です：{}
 PixelPerch is still running and couldn't be closed: {}	PixelPerch はまだ実行中で、閉じられませんでした：{}
 PixelPerch isn't in that folder any more	PixelPerch はそのフォルダーにありません
-PixelPerch needs Windows 11.	PixelPerch には Windows 11 が必要です。
+PixelPerch needs Windows 10 version 2004 or later.	PixelPerch には Windows 10 バージョン 2004 以降が必要です。
 PixelPerch's controls on the island, or Windows' quick settings	アイランドの PixelPerch コントロール、または Windows のクイック設定
 PixelPerch's own dock	PixelPerch 独自のドック
 Popup time	ポップアップの表示時間

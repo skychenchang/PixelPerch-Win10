@@ -8,14 +8,19 @@
 # here, signs this one package and is destroyed again, so nobody can ever sign
 # anything else with it. The price: a new package has a new certificate, and
 # everybody has to say Yes to it once more.
+param([switch]$Win10)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $kits = @('E:\Windows Kits\10\bin', 'C:\Program Files (x86)\Windows Kits\10\bin') | Where-Object { Test-Path $_ }
 $bin = $kits | ForEach-Object { Get-ChildItem $_ -Directory } | Where-Object { Test-Path (Join-Path $_.FullName 'x64\makeappx.exe') } |
     Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 if (-not $bin) { throw 'Windows SDK (makeappx.exe) not found' }
-$msix = Join-Path $root 'package\pixelperch.msix'
-& (Join-Path $bin.FullName 'x64\makeappx.exe') pack /d (Join-Path $root 'package\content') /p $msix /nv /o | Out-Null
+# -Win10 builds the separate Windows 10 package (package\win10); Windows 11
+# keeps the original package and certificate.
+$content = if ($Win10) { Join-Path $root 'package\win10\content' } else { Join-Path $root 'package\content' }
+$out = if ($Win10) { Join-Path $root 'package\win10' } else { Join-Path $root 'package' }
+$msix = Join-Path $out 'pixelperch.msix'
+& (Join-Path $bin.FullName 'x64\makeappx.exe') pack /d $content /p $msix /nv /o | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'makeappx failed' }
 
 $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=PixelPerch Dev' -KeyUsage DigitalSignature -KeyExportPolicy NonExportable -FriendlyName 'PixelPerch' `
@@ -23,8 +28,8 @@ $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=PixelPerch Dev' -Key
 try {
     & (Join-Path $bin.FullName 'x64\signtool.exe') sign /fd SHA256 /sha1 $cert.Thumbprint /s My $msix | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
-    Export-Certificate -Cert $cert -FilePath (Join-Path $root 'package\pixelperch.cer') | Out-Null
+    Export-Certificate -Cert $cert -FilePath (Join-Path $out 'pixelperch.cer') | Out-Null
 } finally {
     Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey
 }
-"Package and certificate are in package\; the key is gone."
+"Package and certificate are in $out; the key is gone."

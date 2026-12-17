@@ -78,15 +78,18 @@ pub fn read(procs: &mut ProcReader) -> AccessState {
         color_filters: Some(read_dword(COLOR_KEY, w!("Active")) == Some(1)),
         narrator: app(NARRATOR_EXE, &running),
         mono_audio: Some(read_dword(MONO_KEY, MONO_VALUE) == Some(1)),
-        live_captions: app("LiveCaptions.exe", &running),
+        live_captions: crate::support::is_windows_11().then(|| app("LiveCaptions.exe", &running)).flatten(),
         sticky_keys: sticky().map(|s| s.dwFlags.0 & SKF_STICKYKEYSON.0 != 0),
-        voice_access: app(VOICE_ACCESS_EXE, &running),
+        voice_access: crate::support::is_windows_11().then(|| app(VOICE_ACCESS_EXE, &running)).flatten(),
     }
 }
 
 pub fn set(item: AccessItem, on: bool, procs: &mut ProcReader) -> Result<(), String> {
     match item {
         AccessItem::Magnifier => system::set_app_running(MAGNIFY_EXE, on, procs),
+        AccessItem::VoiceAccess | AccessItem::LiveCaptions if !crate::support::is_windows_11() => {
+            return Err(crate::i18n::tr("Not supported on this Windows build").into());
+        }
         AccessItem::VoiceAccess => system::set_app_running(VOICE_ACCESS_EXE, on, procs),
         AccessItem::LiveCaptions => system::set_live_captions(on, procs),
         AccessItem::Narrator => system::send_keys(KEYS_NARRATOR),

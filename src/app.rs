@@ -763,10 +763,12 @@ impl App {
     /// The volume keys are ours exactly while the notch would show their
     /// popup; otherwise Windows handles them and shows its own.
     fn update_volume_keys(&self) {
+        // Windows 10's OSD is not hidden while the island is open, so keep
+        // the volume keys ours there even when expanded.
         let shows = self.cfg.current.popups.volume
             && !self.paused
             && self.presence != Presence::Hidden
-            && self.size != SizeClass::Expanded;
+            && (self.size != SizeClass::Expanded || !crate::support::is_windows_11());
         volume_keys::set_taking(shows && self.volume_keys.is_some());
     }
 

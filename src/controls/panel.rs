@@ -377,13 +377,20 @@ fn switch(v: Option<bool>) -> TileState {
 
 /// The tiles in Windows' order (Microphone last), as the state shows them.
 pub fn tiles(st: &ControlsState) -> Vec<TileSpec> {
+    tiles_for(st, crate::support::is_windows_11())
+}
+
+/// The tiles for a Windows 11 (`win11`) or Windows 10 PC. Windows 10 has no
+/// Energy saver, Live captions or Nearby sharing; an unreadable Night light
+/// is left out there too instead of showing a dead switch.
+pub fn tiles_for(st: &ControlsState, win11: bool) -> Vec<TileSpec> {
     let t = |id, glyph, label: &str, state, kind| TileSpec { id, glyph, label: label.to_string(), state, kind };
     let wifi_label = st.wifi_name.as_deref().filter(|_| st.wifi == Some(true)).unwrap_or(tr("Wi-Fi"));
     let mic = match st.mic_muted {
         Some(m) => switch(Some(!m)),
         None => TileState::Missing,
     };
-    vec![
+    let all = vec![
         t(TileId::Wifi, '\u{E701}', wifi_label, switch(st.wifi), TileKind::Split),
         t(TileId::Bluetooth, '\u{E702}', &bluetooth::tile_label(st.bluetooth, st.bt_connected.as_ref(), tr("Bluetooth")), switch(st.bluetooth), TileKind::Split),
         t(TileId::Airplane, '\u{E709}', tr("Airplane mode"), switch(st.airplane), TileKind::Switch),
@@ -396,7 +403,17 @@ pub fn tiles(st: &ControlsState) -> Vec<TileSpec> {
         t(TileId::Cast, '\u{EC15}', tr("Cast"), TileState::Off, TileKind::Open(true)),
         t(TileId::Project, '\u{EBC6}', tr("Project"), TileState::Off, TileKind::Open(true)),
         t(TileId::Mic, if st.mic_muted == Some(true) { '\u{EC54}' } else { '\u{E720}' }, tr("Microphone"), mic, TileKind::Switch),
-    ]
+    ];
+    if win11 {
+        return all;
+    }
+    all.into_iter()
+        .filter(|t| match t.id {
+            TileId::EnergySaver | TileId::LiveCaptions | TileId::Nearby => false,
+            TileId::NightLight => st.night_light.is_some(),
+            _ => true,
+        })
+        .collect()
 }
 
 /// What this PC doesn't have goes to the end; the rest keeps its order.
@@ -1376,7 +1393,7 @@ mod tests {
 
     #[test]
     fn tiles_follow_windows_order_on_two_pages_without_power_mode() {
-        let t = tiles(&state());
+        let t = tiles_for(&state(), true);
         let ids: Vec<TileId> = t.iter().map(|t| t.id).collect();
         assert_eq!(
             ids,
@@ -1400,16 +1417,16 @@ mod tests {
 
     #[test]
     fn wifi_tile_shows_the_network_name_only_while_on() {
-        assert_eq!(tiles(&state())[0].label, "Home");
+        assert_eq!(tiles_for(&state(), true)[0].label, "Home");
         let off = ControlsState { wifi: Some(false), ..state() };
-        assert_eq!(tiles(&off)[0].label, "Wi-Fi");
-        assert_eq!(tiles(&off)[0].state, TileState::Off);
+        assert_eq!(tiles_for(&off, true)[0].label, "Wi-Fi");
+        assert_eq!(tiles_for(&off, true)[0].state, TileState::Off);
     }
 
     #[test]
     fn missing_hardware_is_greyed_and_a_flip_does_nothing() {
         let mut st = state();
-        assert_eq!(tiles(&st)[7].state, TileState::Missing);
+        assert_eq!(tiles_for(&st, true)[7].state, TileState::Missing);
         assert_eq!(flip(&mut st, TileId::Hotspot), None);
         assert_eq!(flip(&mut st, TileId::Bluetooth), Some(ControlAction::Bluetooth(true)));
         assert_eq!(st.bluetooth, Some(true));
@@ -1477,7 +1494,7 @@ mod tests {
     #[test]
     fn energy_saver_is_a_switch_that_flips_in_place_not_a_settings_link() {
         let mut st = ControlsState { energy_saver: Some(false), ..state() };
-        assert_eq!(tiles(&st)[4].kind, TileKind::Switch);
+        assert_eq!(tiles_for(&st, true)[4].kind, TileKind::Switch);
         assert_eq!(flip(&mut st, TileId::EnergySaver), Some(ControlAction::EnergySaver(true)));
         assert_eq!(st.energy_saver, Some(true));
     }
@@ -1530,11 +1547,29 @@ mod tests {
         for id in [TileId::Wifi, TileId::Bluetooth, TileId::Airplane, TileId::EnergySaver] {
             assert!(!has(CtlAction::Toggle(id)) && !has(CtlAction::More(id)), "{id:?}");
         }
-        assert!(has(CtlAction::Toggle(TileId::LiveCaptions)));
+        assert!(has(CtlAction::Toggle(TileId::LiveCaptions)) || !crate::support::is_windows_11());
         // What there is fills the first places.
-        let order = present_first(tiles(c.state.as_ref().unwrap()));
+        let order = present_first(tiles_for(c.state.as_ref().unwrap(), true));
         let ids: Vec<TileId> = order.iter().take(5).map(|t| t.id).collect();
         assert_eq!(ids, [TileId::Accessibility, TileId::LiveCaptions, TileId::Cast, TileId::Project, TileId::Wifi]);
+    }
+
+    #[test]
+    fn windows_10_leaves_out_tiles_it_does_not_have() {
+        let st = ControlsState {
+            energy_saver: Some(false),
+            live_captions: true,
+            night_light: None,
+            nearby: Some(false),
+            ..state()
+        };
+        let ids: Vec<TileId> = tiles_for(&st, false).iter().map(|t| t.id).collect();
+        assert!(!ids.contains(&TileId::EnergySaver));
+        assert!(!ids.contains(&TileId::LiveCaptions));
+        assert!(!ids.contains(&TileId::Nearby));
+        assert!(!ids.contains(&TileId::NightLight));
+        let ids11: Vec<TileId> = tiles_for(&st, true).iter().map(|t| t.id).collect();
+        assert!(ids11.contains(&TileId::EnergySaver) && ids11.contains(&TileId::LiveCaptions) && ids11.contains(&TileId::Nearby));
     }
 
     #[test]

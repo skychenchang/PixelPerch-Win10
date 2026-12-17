@@ -112,7 +112,8 @@ impl Host {
             view.ids = ids;
         }
         let s = &view.settings;
-        let (shown, more) = split_icons(&all, |i| settings::is_promoted(s, guid_of(i.id), i.uid, &i.exe));
+        let win11 = crate::support::is_windows_11();
+        let (shown, more) = split_icons(&all, |i| settings::shown_on_dock(win11, s, guid_of(i.id), i.uid, &i.exe));
         let shown = in_order(shown, &self.cfg.tray_order);
         let more = in_order(more, &self.cfg.tray_order);
         view.mic_use = shown.iter().find(|i| is_mic_sign(i.id)).map(|i| i.tip.clone());

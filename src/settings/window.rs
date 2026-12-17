@@ -259,7 +259,9 @@ const CAPTION_TEXT: u32 = 0xFFFF_FFFF;
 const SOLID: Rgba = Rgba(0x20, 0x20, 0x20, 0xFF);
 
 /// Dark title bar and Windows 11's Mica behind the whole window.
-pub fn glass(hwnd: HWND) {
+/// Returns whether Windows accepted Mica; older Windows (10) paint a solid
+/// background instead.
+pub fn glass(hwnd: HWND) -> bool {
     unsafe {
         let dark = BOOL(1);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, (&dark as *const BOOL).cast(), size_of::<BOOL>() as u32);
@@ -268,9 +270,11 @@ pub fn glass(hwnd: HWND) {
             let _ = DwmSetWindowAttribute(hwnd, attr, (&color as *const u32).cast(), size_of::<u32>() as u32);
         }
         let kind = DWMSBT_MAINWINDOW;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind as *const _ as *const std::ffi::c_void, size_of_val(&kind) as u32);
+        let mica = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind as *const _ as *const std::ffi::c_void, size_of_val(&kind) as u32).is_ok();
         let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
+        crate::render::set_mica(mica);
+        mica
     }
 }
 
@@ -523,7 +527,7 @@ impl Win {
         let surface = self.surface.clone();
         let dwrite = self.dev.dwrite.clone();
         self.view.clamp_scroll();
-        let blur = crate::render::transparency_enabled();
+        let blur = crate::render::transparency_enabled() && crate::render::mica_enabled();
         let view = &self.view;
         let res = draw_on(&surface, &dwrite, &self.text, &theme, self.scale, |p| view.draw(p, !blur, &mut hits));
         if let Err(e) = res {

@@ -17,11 +17,11 @@ welcome.
 
 ## Building
 
-You need Windows 11, [Rust](https://rustup.rs) and the Visual Studio C++ build
+You need Windows 10 (2004 or later) or Windows 11, [Rust](https://rustup.rs) and the Visual Studio C++ build
 tools.
 
 ```powershell
-git clone https://github.com/Rover1218/PixelPerch
+git clone https://github.com/skychenchang/PixelPerch-Win10
 cd PixelPerch
 cargo test
 cargo build --release

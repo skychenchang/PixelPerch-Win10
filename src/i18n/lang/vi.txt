@@ -368,7 +368,7 @@ PixelPerch is running	PixelPerch đang chạy
 PixelPerch is still in use: {}	PixelPerch vẫn đang được sử dụng: {}
 PixelPerch is still running and couldn't be closed: {}	PixelPerch vẫn đang chạy và không thể đóng: {}
 PixelPerch isn't in that folder any more	PixelPerch không còn ở trong thư mục đó nữa
-PixelPerch needs Windows 11.	PixelPerch cần Windows 11.
+PixelPerch needs Windows 10 version 2004 or later.	PixelPerch cần Windows 10 phiên bản 2004 trở lên.
 PixelPerch's controls on the island, or Windows' quick settings	Các điều khiển của PixelPerch trên island, hoặc cài đặt nhanh của Windows
 PixelPerch's own dock	Dock riêng của PixelPerch
 Popup time	Thời gian hiện popup

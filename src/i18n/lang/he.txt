@@ -413,7 +413,7 @@ PixelPerch is running	PixelPerch פועל
 PixelPerch is still in use: {}	PixelPerch עדיין בשימוש: {}
 PixelPerch is still running and couldn't be closed: {}	PixelPerch עדיין פועל ולא ניתן היה לסגור אותו: {}
 PixelPerch isn't in that folder any more	PixelPerch כבר לא נמצא בתיקייה זו
-PixelPerch needs Windows 11.	PixelPerch דורש Windows 11.
+PixelPerch needs Windows 10 version 2004 or later.	PixelPerch דורש Windows 10 גרסה 2004 ואילך.
 PixelPerch's controls on the island, or Windows' quick settings	הפקדים של PixelPerch באי, או ההגדרות המהירות של Windows
 PixelPerch's own dock	תחנת העגינה של PixelPerch
 Player to follow	נגן למעקב

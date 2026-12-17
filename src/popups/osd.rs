@@ -21,10 +21,25 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("XamlExplorerHostIslandWindow");
+/// Windows 10's volume and brightness popup is a `NativeHWNDHost` window
+/// owned by Explorer, with a `DirectUIHWND` child.
+const CLASS_10: PCWSTR = w!("NativeHWNDHost");
+const CHILD_10: PCWSTR = w!("DirectUIHWND");
 /// Windows' popup is smaller than this (DIP). The same class also carries
 /// Alt+Tab and Task View, which are far larger.
 const MAX_W: i32 = 420;
 const MAX_H: i32 = 130;
+
+/// Whether a window class is one of Windows' small OSD hosts.
+fn is_popup_class(name: &str) -> bool {
+    name == "XamlExplorerHostIslandWindow" || name == "NativeHWNDHost"
+}
+
+fn class_name(hwnd: HWND) -> String {
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
 
 /// Until when (ms) the notch shows a level.
 static UNTIL: AtomicU64 = AtomicU64::new(0);
@@ -72,16 +87,27 @@ pub fn stop() {
 pub fn keep_away(ms: u64) {
     UNTIL.store(unsafe { GetTickCount64() } + ms, Ordering::Relaxed);
     let pid = shell_process();
-    let mut at = None;
     // Explorer has a handful of these; the bound only guards against a loop.
-    for _ in 0..64 {
-        let Ok(h) = (unsafe { FindWindowExW(None, at, CLASS, None) }) else { break };
-        hide_if_popup(h, pid);
-        at = Some(h);
+    for class in [CLASS, CLASS_10] {
+        let mut at = None;
+        for _ in 0..64 {
+            let Ok(h) = (unsafe { FindWindowExW(None, at, class, None) }) else { break };
+            hide_if_popup(h, pid);
+            at = Some(h);
+        }
     }
 }
 
 fn hide_if_popup(h: HWND, pid: u32) {
+    let name = class_name(h);
+    if !is_popup_class(&name) {
+        return;
+    }
+    // `NativeHWNDHost` is used for other Explorer surfaces too; the OSD has
+    // a DirectUIHWND child.
+    if name == "NativeHWNDHost" && unsafe { FindWindowExW(Some(h), None, CHILD_10, None) }.is_err() {
+        return;
+    }
     let (mut r, mut owner) = (RECT::default(), 0);
     unsafe {
         GetWindowThreadProcessId(h, Some(&mut owner));
@@ -98,10 +124,7 @@ unsafe extern "system" fn on_show(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND,
     if object != OBJID_WINDOW.0 || child != 0 || unsafe { GetTickCount64() } >= UNTIL.load(Ordering::Relaxed) {
         return;
     }
-    let mut buf = [0u16; 64];
-    let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
-    // SAFETY: CLASS is a static string literal.
-    if buf[..n.min(buf.len())] == *unsafe { CLASS.as_wide() } {
+    if is_popup_class(&class_name(hwnd)) {
         hide_if_popup(hwnd, shell_process());
     }
 }
@@ -117,5 +140,13 @@ mod tests {
         assert!(!is_popup_size(1920, 1080, 120));
         assert!(!is_popup_size(0, 0, 120));
         assert!(is_popup_size(800, 240, 192) && !is_popup_size(800, 300, 192));
+    }
+
+    #[test]
+    fn both_windows_11_and_windows_10_osd_classes_are_known() {
+        assert!(is_popup_class("XamlExplorerHostIslandWindow"));
+        assert!(is_popup_class("NativeHWNDHost"));
+        assert!(!is_popup_class("MultitaskingViewFrame"));
+        assert!(!is_popup_class("Shell_TrayWnd"));
     }
 }

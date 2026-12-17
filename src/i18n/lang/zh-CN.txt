@@ -366,7 +366,7 @@ PixelPerch is running	PixelPerch 正在运行
 PixelPerch is still in use: {}	PixelPerch 仍在使用中：{}
 PixelPerch is still running and couldn't be closed: {}	PixelPerch 仍在运行，无法关闭：{}
 PixelPerch isn't in that folder any more	PixelPerch 已不在该文件夹中
-PixelPerch needs Windows 11.	PixelPerch 需要 Windows 11。
+PixelPerch needs Windows 10 version 2004 or later.	PixelPerch 需要 Windows 10 版本 2004 或更高版本。
 PixelPerch's controls on the island, or Windows' quick settings	灵动岛上的 PixelPerch 控件，或 Windows 快速设置
 PixelPerch's own dock	PixelPerch 自己的程序坞
 Popup time	弹窗时长

@@ -4,15 +4,16 @@
 
 # PixelPerch
 
-**A Dynamic Island and a glass dock for Windows 11. One small file, written in Rust.**
+**A Dynamic Island and a glass dock for Windows 10 and Windows 11. One small file, written in Rust.**
 
-[![Latest release](https://img.shields.io/github/v/release/Rover1218/PixelPerch)](https://github.com/Rover1218/PixelPerch/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/skychenchang/PixelPerch-Win10)](https://github.com/skychenchang/PixelPerch-Win10/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
-![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%26%2011-0078D4)
 
-<a href="https://apps.microsoft.com/detail/9P2959VB9726"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="220" alt="Get it from Microsoft"></a>
+### [⬇ Download PixelPerch-Setup.exe](https://github.com/skychenchang/PixelPerch-Win10/releases/latest/download/PixelPerch-Setup.exe)
 
-### [⬇ Download PixelPerch-Setup.exe](https://github.com/Rover1218/PixelPerch/releases/latest/download/PixelPerch-Setup.exe)
+> This is the Windows 10 compatible fork of [PixelPerch](https://github.com/Rover1218/PixelPerch).
+> Windows 10 2004 (build 19041) or later and Windows 11 are supported by the same download.
 
 > **PixelPerch 1.3.0 is the most stable version so far**, and the smallest in a
 > while: about 3 MB. If you have an older one, please update.
@@ -24,8 +25,8 @@
 >
 > **Updates about once a week.** Open issues and pull requests are looked at
 > every 7 days, and if something needs fixing, a new version follows. The
-> [latest release](https://github.com/Rover1218/PixelPerch/releases/latest) is
-> always the main, stable one.
+> [latest release](https://github.com/skychenchang/PixelPerch-Win10/releases/latest)
+> is always the main, stable one.
 
 ![The island opens with music, a reminder is typed, a file is dropped on the shelf, and the pointer goes along the dock](docs/pictures/film.webp)
 
@@ -54,19 +55,14 @@ settings and more. If you like, it also replaces the taskbar with a glass dock.
 
 ## Install
 
-You need Windows 11. There are two ways. Pick one, not both:
-only one copy runs at a time, and each has its own settings.
-
-### From the Microsoft Store (changing to 1.99 USD)
-
-Open [PixelPerch in the Microsoft Store](https://apps.microsoft.com/detail/9P2959VB9726)
-and click **Get** or **Install**. Windows shows no warning, and the Store keeps
-it up to date.
+You need Windows 10 version 2004 (build 19041) or later, or Windows 11.
+There are two ways. Pick one, not both: only one copy runs at a time, and each
+has its own settings.
 
 ### With the setup file (free)
 
 1. Download
-   [PixelPerch-Setup.exe](https://github.com/Rover1218/PixelPerch/releases/latest/download/PixelPerch-Setup.exe)
+   [PixelPerch-Setup.exe](https://github.com/skychenchang/PixelPerch-Win10/releases/latest/download/PixelPerch-Setup.exe)
    and open it.
 2. Windows may say "Windows protected your PC", because the file isn't signed
    with a paid certificate. Click **More info**, then **Run anyway**.
@@ -98,7 +94,7 @@ altogether, as it does with most small unsigned apps.
 ### Portable, without installing
 
 Download
-[PixelPerch-portable-x64.zip](https://github.com/Rover1218/PixelPerch/releases/latest/download/PixelPerch-portable-x64.zip),
+[PixelPerch-portable-x64.zip](https://github.com/skychenchang/PixelPerch-Win10/releases/latest/download/PixelPerch-portable-x64.zip),
 unzip it anywhere and open `pixelperch.exe` inside. It is the same app: its
 settings stay in a `data` folder beside it, and updates replace it where it is.
 
@@ -328,7 +324,7 @@ off "Show notification banners" in Windows Settings, System, Notifications.
 media controls. Browsers, Spotify and most players do.
 
 **Something is wrong.**
-[Open an issue](https://github.com/Rover1218/PixelPerch/issues) and say what
+[Open an issue](https://github.com/skychenchang/PixelPerch-Win10/issues) and say what
 you did, what happened, and your Windows version.
 
 ## Build it yourself
@@ -336,8 +332,8 @@ you did, what happened, and your Windows version.
 You need [Rust](https://rustup.rs) with the Visual Studio C++ build tools.
 
 ```powershell
-git clone https://github.com/Rover1218/PixelPerch
-cd PixelPerch
+git clone https://github.com/skychenchang/PixelPerch-Win10
+cd PixelPerch-Win10
 cargo test
 cargo build --release
 ```
@@ -350,7 +346,7 @@ it is the setup. How the code is put together and how releases are made is in
 
 Want to help? Thank you! Here is how it works:
 
-1. Pick an [open issue](https://github.com/Rover1218/PixelPerch/issues), or
+1. Pick an [open issue](https://github.com/skychenchang/PixelPerch-Win10/issues), or
    open one first if yours isn't there.
 2. Open a pull request that names it (`Fixes #123`). It gets checked, tested
    and merged if all is well.

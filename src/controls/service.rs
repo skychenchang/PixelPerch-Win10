@@ -498,7 +498,7 @@ fn apply(d: &mut Devices, a: &ControlAction) -> Result<(), String> {
         ControlAction::WifiConnect(net) => {
             let r = d.wifi().ok_or_else(|| k!("No Wi-Fi adapter").to_string())?.connect(net);
             if matches!(&r, Err(e) if e == NEEDS_PASSWORD) {
-                system::open("ms-availablenetworks:");
+                system::open_networks();
             }
             d.refresh_list(false);
             r

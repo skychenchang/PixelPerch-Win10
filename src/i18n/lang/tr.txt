@@ -384,7 +384,7 @@ PixelPerch is running	PixelPerch çalışıyor
 PixelPerch is still in use: {}	PixelPerch hâlâ kullanımda: {}
 PixelPerch is still running and couldn't be closed: {}	PixelPerch hâlâ çalışıyor ve kapatılamadı: {}
 PixelPerch isn't in that folder any more	PixelPerch artık o klasörde değil
-PixelPerch needs Windows 11.	PixelPerch için Windows 11 gerekir.
+PixelPerch needs Windows 10 version 2004 or later.	PixelPerch için Windows 10 sürüm 2004 veya üzeri gerekir.
 PixelPerch's controls on the island, or Windows' quick settings	Adadaki PixelPerch denetimleri veya Windows hızlı ayarları
 PixelPerch's own dock	PixelPerch'ün kendi dock'u
 Popup time	Açılır pencere süresi

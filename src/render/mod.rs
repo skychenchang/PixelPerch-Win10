@@ -3,6 +3,8 @@ pub mod image;
 pub mod island;
 pub mod shoulder;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::core::w;
 
@@ -10,6 +12,27 @@ use crate::config::Rgba;
 
 /// Tint opacity for glass when Windows draws no blur behind it.
 const GLASS_NO_BLUR_ALPHA: u8 = 0xAC;
+
+/// Whether the last window got Windows 11's Mica backdrop.
+static MICA: AtomicBool = AtomicBool::new(false);
+/// Whether the overlay got Windows 11 22H2's host backdrop brush.
+static HOST_BACKDROP: AtomicBool = AtomicBool::new(false);
+
+pub fn set_mica(on: bool) {
+    MICA.store(on, Ordering::Relaxed);
+}
+
+pub fn mica_enabled() -> bool {
+    MICA.load(Ordering::Relaxed)
+}
+
+pub fn set_host_backdrop(on: bool) {
+    HOST_BACKDROP.store(on, Ordering::Relaxed);
+}
+
+pub fn host_backdrop_enabled() -> bool {
+    HOST_BACKDROP.load(Ordering::Relaxed)
+}
 
 /// Windows' "Transparency effects" switch (Settings > Personalisation >
 /// Colours). When it is off, Windows draws every blur as a flat colour.

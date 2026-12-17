@@ -366,7 +366,7 @@ PixelPerch is running	PixelPerch запущен
 PixelPerch is still in use: {}	PixelPerch все еще используется: {}
 PixelPerch is still running and couldn't be closed: {}	PixelPerch все еще работает, и его не удалось закрыть: {}
 PixelPerch isn't in that folder any more	PixelPerch больше нет в этой папке
-PixelPerch needs Windows 11.	Для PixelPerch нужна Windows 11.
+PixelPerch needs Windows 10 version 2004 or later.	Для PixelPerch нужна Windows 10 версии 2004 или новее.
 PixelPerch's controls on the island, or Windows' quick settings	Элементы управления PixelPerch на острове или быстрые параметры Windows
 PixelPerch's own dock	Собственный док PixelPerch
 Popup time	Время показа окон

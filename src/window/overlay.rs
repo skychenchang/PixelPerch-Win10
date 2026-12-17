@@ -63,13 +63,17 @@ pub fn create() -> Result<HWND> {
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
         // Desktop windows must opt in before the compositor's host-backdrop
         // (blurred glass) brush shows anything but its flat fallback colour.
+        // Windows 10 has no such attribute: the island uses a denser tint.
         let on = windows::core::BOOL(1);
-        let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            hwnd,
-            windows::Win32::Graphics::Dwm::DWMWA_USE_HOSTBACKDROPBRUSH,
-            (&on as *const windows::core::BOOL).cast(),
-            size_of::<windows::core::BOOL>() as u32,
-        );
+        let backdrop = crate::support::windows_build() >= crate::support::WINDOWS_11_22H2
+            && windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                hwnd,
+                windows::Win32::Graphics::Dwm::DWMWA_USE_HOSTBACKDROPBRUSH,
+                (&on as *const windows::core::BOOL).cast(),
+                size_of::<windows::core::BOOL>() as u32,
+            )
+            .is_ok();
+        crate::render::set_host_backdrop(backdrop);
         Ok(hwnd)
     }
 }
