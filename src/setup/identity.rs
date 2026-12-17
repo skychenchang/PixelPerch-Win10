@@ -64,6 +64,18 @@ pub fn belonging(program: &[u8], app: bool) -> std::result::Result<Vec<u8>, Stri
     Ok(out)
 }
 
+/// Whether the manifest in `program` still names the setup instead of the
+/// package, as a portable copy does. Such a copy has no package identity
+/// until it is replaced by the package's own copy.
+fn needs_patch_bytes(program: &[u8]) -> bool {
+    belonging(program, true).is_ok_and(|patched| patched != program)
+}
+
+/// Whether the exe at `exe` is a portable copy that needs replacing.
+pub fn needs_patch(exe: &Path) -> bool {
+    std::fs::read(exe).is_ok_and(|bytes| needs_patch_bytes(&bytes))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     Done,
@@ -257,6 +269,14 @@ mod tests {
         assert!(win10.contains("MinVersion=\"10.0.19041.0\""));
         assert_ne!(PACKAGE_11, PACKAGE_10);
         assert_ne!(CERTIFICATE_11, CERTIFICATE_10);
+    }
+
+    #[test]
+    fn a_portable_copy_needs_patching() {
+        let setup = include_bytes!("../../res/app.manifest");
+        let app = belonging(setup, true).unwrap();
+        assert!(needs_patch_bytes(setup));
+        assert!(!needs_patch_bytes(&app));
     }
 
     #[test]

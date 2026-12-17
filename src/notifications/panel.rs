@@ -352,7 +352,24 @@ impl Panel for NotifPanel {
                 let tx = ctx.tx.clone();
                 crate::net::spawn("identity", move || {
                     let exe = std::env::current_exe().unwrap_or_default();
-                    tx.send(AppEvent::Identity(identity::register(exe.parent().unwrap_or(&exe), true)));
+                    let dir = exe.parent().unwrap_or(&exe).to_path_buf();
+                    let how = identity::register(&dir, true);
+                    // A portable copy has the setup's manifest name; replace it
+                    // with the package's copy (the --update job does that) and
+                    // restart before telling the panel it is done.
+                    if how == Outcome::Done && identity::needs_patch(&exe) {
+                        if let Err(e) = std::process::Command::new(&exe)
+                            .arg(crate::setup::UPDATE)
+                            .arg(&dir)
+                            .current_dir(&dir)
+                            .spawn()
+                        {
+                            crate::log::debug(&format!("identity: couldn't start the update helper: {e}"));
+                            tx.send(AppEvent::Identity(Outcome::Failed(e.to_string())));
+                        }
+                        return;
+                    }
+                    tx.send(AppEvent::Identity(how));
                 });
             }
             NotifAction::DismissAll => {
