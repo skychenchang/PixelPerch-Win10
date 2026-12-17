@@ -41,6 +41,23 @@ impl<I: Clone> TrayStore<I> {
         let at = self.icons.iter().position(|t| t.id == id);
         match (m.op, at) {
             (NIM_ADD, None) => {
+                // A program that adds its icon from another window replaces
+                // the copy taken from Explorer's toolbar.
+                let same_exe: Vec<TrayId> = self
+                    .adopted
+                    .iter()
+                    .filter(|a| {
+                        self.icons
+                            .iter()
+                            .find(|t| t.id == **a)
+                            .is_some_and(|t| t.exe.eq_ignore_ascii_case(exe) && (t.uid == m.uid || m.guid.is_some()))
+                    })
+                    .cloned()
+                    .collect();
+                if !same_exe.is_empty() {
+                    self.icons.retain(|t| !same_exe.contains(&t.id));
+                    self.adopted.retain(|a| !same_exe.contains(a));
+                }
                 let blank = TrayIcon {
                     id,
                     hwnd: m.hwnd,
@@ -162,6 +179,17 @@ mod tests {
         let del = parse_tray(&nid(2, 956, 0, 1, 1, 0, 0, "", 0, 0, 0, None)).unwrap();
         assert_eq!(s.apply(&del, None, "x.exe"), (true, true));
         assert!(s.icons().is_empty());
+    }
+
+    #[test]
+    fn a_re_added_icon_replaces_the_adopted_copy() {
+        let mut s: TrayStore<u8> = TrayStore::default();
+        let held = TrayIcon { id: TrayId::Window(1, 7), hwnd: 1, uid: 7, callback: 0, icon: None, tip: String::new(), hidden: false, version: 3, exe: "x.exe".into() };
+        assert!(s.adopt(held));
+        let add = parse_tray(&nid(0, 956, 2 | 4, 2, 7, 0x401, 3, "new", 0, 0, 0, None)).unwrap();
+        s.apply(&add, Some(9), "x.exe");
+        assert_eq!(s.icons().len(), 1);
+        assert_eq!((s.icons()[0].hwnd, s.icons()[0].uid), (2, 7));
     }
 
     #[test]

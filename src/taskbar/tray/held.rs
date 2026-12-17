@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::click::VERSION_3;
 use super::host::{DATA_ICON_RECT, FIRST_REGISTERED, Icon, OwnedIcon, QUERY_SIZE};
 use super::parse::{TrayId, icon_query};
-use super::settings::{IconSetting, read_look};
+use super::settings::{IconSetting, read_look, tip_for};
 use super::wide_handle;
 use crate::events::WM_APP_TRAY;
 use crate::log;
@@ -77,7 +77,7 @@ pub fn missing_icons(settings: &[IconSetting], explorer: HWND, known: &[TrayId])
     // Windows 10 has no NotifyIconSettings; its Explorer keeps the icons in
     // the tray toolbar instead.
     if !crate::support::is_windows_11() {
-        return missing_icons_10(explorer, known);
+        return missing_icons_10(explorer, settings, known);
     }
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let icons = find_missing(settings, explorer, known);
@@ -181,8 +181,10 @@ fn extract_icon(exe: &str) -> Option<Arc<OwnedIcon>> {
     (n > 0 && !small.0.is_null()).then(|| Arc::new(OwnedIcon::new(small)))
 }
 
-fn missing_icons_10(explorer: HWND, known: &[TrayId]) -> Vec<Icon> {
+fn missing_icons_10(explorer: HWND, settings: &[IconSetting], known: &[TrayId]) -> Vec<Icon> {
     let mut out: Vec<Icon> = Vec::new();
+    let mut explorer_pid = 0u32;
+    unsafe { GetWindowThreadProcessId(explorer, Some(&mut explorer_pid)) };
     for toolbar in toolbars_10(explorer) {
         let mut count = 0usize;
         let sent = unsafe { SendMessageTimeoutW(toolbar, TB_BUTTONCOUNT, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, ASK_MS, Some(&mut count)) };
@@ -209,14 +211,26 @@ fn missing_icons_10(explorer: HWND, known: &[TrayId]) -> Vec<Icon> {
             if hwnd == 0 {
                 continue;
             }
+            let mut owner = 0u32;
+            unsafe { GetWindowThreadProcessId(HWND(wide_handle(hwnd) as *mut _), Some(&mut owner)) };
+            // Explorer's own icons (battery, network, volume, eject) are
+            // drawn by the dock itself; taking them would duplicate it.
+            if owner == explorer_pid || owner == 0 {
+                continue;
+            }
             let id = TrayId::Window(hwnd, data.uid);
             if known.contains(&id) || out.iter().any(|i| i.id == id) {
                 continue;
             }
-            let tip = remote.button_text(toolbar, i);
-            let mut owner = 0u32;
-            unsafe { GetWindowThreadProcessId(HWND(wide_handle(hwnd) as *mut _), Some(&mut owner)) };
             let exe = sys::exe_path(owner).unwrap_or_default();
+            if exe.to_ascii_lowercase().ends_with("\\explorer.exe") {
+                continue;
+            }
+            // TB_GETBUTTONTEXTW takes the command id, not the index.
+            let mut tip = tip_for(settings, None, data.uid, &exe).to_string();
+            if tip.is_empty() {
+                tip = remote.button_text(toolbar, button.idCommand as u32 as usize);
+            }
             out.push(Icon {
                 id,
                 hwnd,
@@ -228,6 +242,19 @@ fn missing_icons_10(explorer: HWND, known: &[TrayId]) -> Vec<Icon> {
                 version: VERSION_3,
                 exe,
             });
+        }
+    }
+    // Icons Windows keeps under "^" aren't in the toolbar. Ask their apps
+    // to add them again, so they land in the overflow like on Windows 11.
+    let windows = all_windows();
+    for s in settings {
+        let Some(uid) = s.uid else { continue };
+        if s.promoted || out.iter().any(|i| i.uid == uid && i.exe.eq_ignore_ascii_case(&s.exe)) {
+            continue;
+        }
+        let hwnds: Vec<u32> = candidates(s, &windows).iter().filter(|w| !known.contains(&TrayId::Window(w.hwnd, uid))).map(|w| w.hwnd).collect();
+        if !hwnds.is_empty() {
+            ask_again(&hwnds);
         }
     }
     out
@@ -420,7 +447,7 @@ mod tests {
     }
 
     fn setting(uid: Option<u32>, exe: &str) -> IconSetting {
-        IconSetting { key: String::new(), guid: None, uid, exe: exe.into(), promoted: false }
+        IconSetting { key: String::new(), guid: None, uid, exe: exe.into(), promoted: false, tip: String::new() }
     }
 
     #[test]

@@ -21,10 +21,22 @@ pub struct IconSetting {
     pub exe: String,
     /// Shown on the taskbar itself.
     pub promoted: bool,
+    /// The tip Windows kept for it (Windows 10's stream only).
+    pub tip: String,
 }
 
 /// Every icon Windows remembers; empty when the key can't be read.
 pub fn read_settings() -> Vec<IconSetting> {
+    if !crate::support::is_windows_11() {
+        let stream = read_icon_streams();
+        if !stream.is_empty() {
+            return stream;
+        }
+    }
+    read_notify_settings()
+}
+
+fn read_notify_settings() -> Vec<IconSetting> {
     let mut root = HKEY::default();
     if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, KEY, None, KEY_READ, &mut root) } != ERROR_SUCCESS {
         return Vec::new();
@@ -45,12 +57,52 @@ pub fn read_settings() -> Vec<IconSetting> {
             uid: reg_dword(root, sub, w!("UID")),
             exe: expand_known_folder(&exe, known_folder),
             promoted: reg_dword(root, sub, w!("IsPromoted")).is_some_and(|v| v != 0),
+            tip: String::new(),
         });
     }
     unsafe {
         let _ = RegCloseKey(root);
     }
     out
+}
+
+/// Windows 10 keeps the remembered icons in `TrayNotify\IconStreams`, with
+/// their letters shifted by 13: a 20-byte header, then fixed 1640-byte records
+/// holding the program, its id, its tip and whether it is kept on the taskbar.
+fn read_icon_streams() -> Vec<IconSetting> {
+    let Some(bytes) = reg_bytes(HKEY_CURRENT_USER, STREAM_KEY, w!("IconStreams")) else { return Vec::new() };
+    if bytes.len() < STREAM_HEADER {
+        return Vec::new();
+    }
+    let units: Vec<u16> = bytes.chunks_exact(2).map(|c| rot13(u16::from_le_bytes([c[0], c[1]]))).collect();
+    let mut out = Vec::new();
+    let mut at = STREAM_HEADER / 2;
+    while at + STREAM_RECORD / 2 <= units.len() {
+        let rec = &units[at..at + STREAM_RECORD / 2];
+        at += STREAM_RECORD / 2;
+        let exe = expand_known_folder(&utf16(&rec[..STREAM_PATH / 2]), known_folder);
+        if exe.is_empty() {
+            continue;
+        }
+        let uid = rec[STREAM_PATH / 2] as u32 | (rec[STREAM_PATH / 2 + 1] as u32) << 16;
+        let tip = utf16(&rec[STREAM_TIP / 2..(STREAM_TIP + STREAM_TIP_BYTES) / 2]);
+        let flag = rec[STREAM_PROMOTED / 2] as u32 | (rec[STREAM_PROMOTED / 2 + 1] as u32) << 16;
+        out.push(IconSetting { key: String::new(), guid: None, uid: Some(uid), exe, promoted: flag != 0, tip });
+    }
+    out
+}
+
+fn utf16(units: &[u16]) -> String {
+    let n = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..n])
+}
+
+fn rot13(u: u16) -> u16 {
+    match u {
+        65..=90 => 65 + (u - 65 + 13) % 26,
+        97..=122 => 97 + (u - 97 + 13) % 26,
+        _ => u,
+    }
 }
 
 /// An icon's tip and picture (PNG) as Windows last kept them.
@@ -63,16 +115,32 @@ pub fn read_look(key: &str) -> (String, Option<Vec<u8>>) {
 
 /// Whether an icon is kept on the taskbar: the setting with its GUID, else
 /// the one for its program with its id (or no id).
-pub fn is_promoted(s: &[IconSetting], guid: Option<u128>, uid: u32, exe: &str) -> bool {
+fn find_setting<'a>(s: &'a [IconSetting], guid: Option<u128>, uid: u32, exe: &str) -> Option<&'a IconSetting> {
     let by_guid = guid.and_then(|g| s.iter().find(|x| x.guid == Some(g)));
     let by_exe = || s.iter().find(|x| x.exe.eq_ignore_ascii_case(exe) && x.uid.is_none_or(|u| u == uid));
-    by_guid.or_else(by_exe).is_some_and(|x| x.promoted)
+    by_guid.or_else(by_exe)
+}
+
+/// Whether an icon is kept on the taskbar.
+pub fn is_promoted(s: &[IconSetting], guid: Option<u128>, uid: u32, exe: &str) -> bool {
+    find_setting(s, guid, uid, exe).is_some_and(|x| x.promoted)
+}
+
+/// The tip Windows kept for an icon, if it did.
+pub fn tip_for<'a>(s: &'a [IconSetting], guid: Option<u128>, uid: u32, exe: &str) -> &'a str {
+    find_setting(s, guid, uid, exe).map_or("", |x| x.tip.as_str())
 }
 
 /// Whether an icon sits on the dock. Windows 10 has no NotifyIconSettings
 /// key, so there every visible icon is shown on the dock by default.
 pub fn shown_on_dock(win11: bool, s: &[IconSetting], guid: Option<u128>, uid: u32, exe: &str) -> bool {
-    !win11 || is_promoted(s, guid, uid, exe)
+    if win11 {
+        return is_promoted(s, guid, uid, exe);
+    }
+    if s.is_empty() {
+        return true;
+    }
+    find_setting(s, guid, uid, exe).is_none_or(|x| x.promoted)
 }
 
 /// A GUID as `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`, in the same form the
@@ -94,6 +162,13 @@ pub fn guid_from_text(s: &str) -> Option<u128> {
 }
 
 const KEY: PCWSTR = w!(r"Control Panel\NotifyIconSettings");
+const STREAM_KEY: PCWSTR = w!(r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify");
+const STREAM_HEADER: usize = 20;
+const STREAM_RECORD: usize = 1640;
+const STREAM_PATH: usize = 520;
+const STREAM_TIP: usize = 536;
+const STREAM_TIP_BYTES: usize = 256;
+const STREAM_PROMOTED: usize = 1060;
 
 fn reg_dword(root: HKEY, sub: PCWSTR, name: PCWSTR) -> Option<u32> {
     let mut v = 0u32;
@@ -143,7 +218,7 @@ mod tests {
     use super::*;
 
     fn setting(guid: Option<u128>, uid: Option<u32>, exe: &str, promoted: bool) -> IconSetting {
-        IconSetting { key: String::new(), guid, uid, exe: exe.into(), promoted }
+        IconSetting { key: String::new(), guid, uid, exe: exe.into(), promoted, tip: String::new() }
     }
 
     #[test]
@@ -175,12 +250,20 @@ mod tests {
     }
 
     #[test]
-    fn windows_10_shows_every_visible_icon_on_the_dock() {
+    fn windows_10_follows_the_icon_stream_and_keeps_new_icons() {
         let none: [IconSetting; 0] = [];
         assert!(shown_on_dock(false, &none, None, 7, r"C:\A\a.exe"));
         let s = [setting(None, Some(7), r"C:\A\a.exe", false)];
         assert!(!shown_on_dock(true, &s, None, 7, r"C:\A\a.exe"));
-        assert!(shown_on_dock(false, &s, None, 7, r"C:\A\a.exe"));
+        assert!(!shown_on_dock(false, &s, None, 7, r"C:\A\a.exe"));
+        assert!(shown_on_dock(false, &s, None, 7, r"C:\B\b.exe"));
+    }
+
+    #[test]
+    fn icon_stream_letters_shift_by_thirteen() {
+        assert_eq!(rot13('A' as u16), 'N' as u16);
+        assert_eq!(rot13('n' as u16), 'a' as u16);
+        assert_eq!(rot13('.' as u16), '.' as u16);
     }
 
     #[test]
