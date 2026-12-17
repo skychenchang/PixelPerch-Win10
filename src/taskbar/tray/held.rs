@@ -9,16 +9,21 @@
 
 use std::sync::Arc;
 
-use windows::Win32::Foundation::{E_INVALIDARG, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, E_INVALIDARG, HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppBGRA, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeMedianCut,
     WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE};
+use windows::Win32::UI::Controls::{TB_BUTTONCOUNT, TB_GETBUTTON, TB_GETBUTTONTEXTW, TBBUTTON};
+use windows::Win32::UI::Shell::ExtractIconExW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconFromResourceEx, FindWindowExW, GetShellWindow, GetWindowThreadProcessId, HWND_MESSAGE, LR_DEFAULTCOLOR, PostMessageW, RegisterWindowMessageW,
-    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA, WM_MOUSEMOVE, WM_USER,
+    CreateIconFromResourceEx, FindWindowExW, GetShellWindow, GetWindowThreadProcessId, HICON, HWND_MESSAGE, LR_DEFAULTCOLOR, PostMessageW,
+    RegisterWindowMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA, WM_MOUSEMOVE, WM_USER,
 };
 
 use super::click::VERSION_3;
@@ -29,7 +34,7 @@ use super::wide_handle;
 use crate::events::WM_APP_TRAY;
 use crate::log;
 use crate::taskmgr::sys;
-use windows::core::{Result, w};
+use windows::core::{PCWSTR, Result, w};
 
 /// How long Explorer gets to answer each question.
 const ASK_MS: u32 = 500;
@@ -69,12 +74,163 @@ pub fn click_message(lets_in: &mut dyn FnMut(u32) -> bool) -> Option<u32> {
 /// Every icon Explorer holds that isn't among `known`. Runs on a thread of
 /// its own (it waits for Explorer, and sets up COM for the pictures).
 pub fn missing_icons(settings: &[IconSetting], explorer: HWND, known: &[TrayId]) -> Vec<Icon> {
+    // Windows 10 has no NotifyIconSettings; its Explorer keeps the icons in
+    // the tray toolbar instead.
+    if !crate::support::is_windows_11() {
+        return missing_icons_10(explorer, known);
+    }
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let icons = find_missing(settings, explorer, known);
     if com.is_ok() {
         unsafe { CoUninitialize() };
     }
     icons
+}
+
+/// The tray toolbars Explorer holds on Windows 10.
+fn toolbars_10(explorer: HWND) -> Vec<HWND> {
+    let mut out = Vec::new();
+    if let Ok(notify) = unsafe { FindWindowExW(Some(explorer), None, w!("TrayNotifyWnd"), None) } {
+        if let Ok(pager) = unsafe { FindWindowExW(Some(notify), None, w!("SysPager"), None) } {
+            if let Ok(tb) = unsafe { FindWindowExW(Some(pager), None, w!("ToolbarWindow32"), None) } {
+                out.push(tb);
+            }
+        }
+        if let Ok(tb) = unsafe { FindWindowExW(Some(notify), None, w!("ToolbarWindow32"), None) } {
+            out.push(tb);
+        }
+    }
+    if let Ok(overflow) = unsafe { FindWindowExW(None, None, w!("NotifyIconOverflowWindow"), None) } {
+        if let Ok(tb) = unsafe { FindWindowExW(Some(overflow), None, w!("ToolbarWindow32"), None) } {
+            out.push(tb);
+        }
+    }
+    out
+}
+
+/// The data Explorer keeps for one toolbar button.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TrayData {
+    hwnd: usize,
+    uid: u32,
+    callback: u32,
+    state: u32,
+}
+
+/// A small buffer in Explorer's address space for toolbar queries.
+struct Remote {
+    process: HANDLE,
+    mem: *mut std::ffi::c_void,
+}
+
+impl Remote {
+    fn open(pid: u32) -> Option<Self> {
+        let process = unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION, false, pid) }.ok()?;
+        let mem = unsafe { VirtualAllocEx(process, None, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+        if mem.is_null() {
+            unsafe {
+                let _ = CloseHandle(process);
+            }
+            return None;
+        }
+        Some(Remote { process, mem })
+    }
+
+    fn read<T: Copy>(&self, at: usize) -> Option<T> {
+        let mut value = std::mem::MaybeUninit::<T>::uninit();
+        let mut got = 0usize;
+        let ok = unsafe { ReadProcessMemory(self.process, at as *const std::ffi::c_void, value.as_mut_ptr().cast(), size_of::<T>(), Some(&mut got)) };
+        (ok.is_ok() && got == size_of::<T>()).then(|| unsafe { value.assume_init() })
+    }
+
+    fn button_text(&self, toolbar: HWND, index: usize) -> String {
+        let mut len = 0usize;
+        let sent = unsafe {
+            SendMessageTimeoutW(toolbar, TB_GETBUTTONTEXTW, WPARAM(index), LPARAM(self.mem as isize), SMTO_ABORTIFHUNG, ASK_MS, Some(&mut len))
+        };
+        if sent.0 == 0 || len == 0 || len > 1024 {
+            return String::new();
+        }
+        let mut buf = vec![0u16; len + 1];
+        let mut got = 0usize;
+        if unsafe { ReadProcessMemory(self.process, self.mem, buf.as_mut_ptr().cast(), buf.len() * 2, Some(&mut got)) }.is_err() {
+            return String::new();
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..end])
+    }
+}
+
+impl Drop for Remote {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = VirtualFreeEx(self.process, self.mem, 0, MEM_RELEASE);
+            let _ = CloseHandle(self.process);
+        }
+    }
+}
+
+fn extract_icon(exe: &str) -> Option<Arc<OwnedIcon>> {
+    if exe.is_empty() {
+        return None;
+    }
+    let wide: Vec<u16> = exe.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut small = HICON(std::ptr::null_mut());
+    let n = unsafe { ExtractIconExW(PCWSTR(wide.as_ptr()), 0, None, Some(&mut small), 1) };
+    (n > 0 && !small.0.is_null()).then(|| Arc::new(OwnedIcon::new(small)))
+}
+
+fn missing_icons_10(explorer: HWND, known: &[TrayId]) -> Vec<Icon> {
+    let mut out: Vec<Icon> = Vec::new();
+    for toolbar in toolbars_10(explorer) {
+        let mut count = 0usize;
+        let sent = unsafe { SendMessageTimeoutW(toolbar, TB_BUTTONCOUNT, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, ASK_MS, Some(&mut count)) };
+        if sent.0 == 0 || count == 0 {
+            continue;
+        }
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(toolbar, Some(&mut pid)) };
+        let Some(remote) = Remote::open(pid) else { continue };
+        for i in 0..count.min(64) {
+            let mut got = 0usize;
+            let sent = unsafe {
+                SendMessageTimeoutW(toolbar, TB_GETBUTTON, WPARAM(i), LPARAM(remote.mem as isize), SMTO_ABORTIFHUNG, ASK_MS, Some(&mut got))
+            };
+            if sent.0 == 0 {
+                continue;
+            }
+            let Some(button) = remote.read::<TBBUTTON>(remote.mem as usize) else { continue };
+            if button.dwData == 0 {
+                continue;
+            }
+            let Some(data) = remote.read::<TrayData>(button.dwData) else { continue };
+            let hwnd = data.hwnd as u32;
+            if hwnd == 0 {
+                continue;
+            }
+            let id = TrayId::Window(hwnd, data.uid);
+            if known.contains(&id) || out.iter().any(|i| i.id == id) {
+                continue;
+            }
+            let tip = remote.button_text(toolbar, i);
+            let mut owner = 0u32;
+            unsafe { GetWindowThreadProcessId(HWND(wide_handle(hwnd) as *mut _), Some(&mut owner)) };
+            let exe = sys::exe_path(owner).unwrap_or_default();
+            out.push(Icon {
+                id,
+                hwnd,
+                uid: data.uid,
+                callback: data.callback,
+                icon: extract_icon(&exe),
+                tip,
+                hidden: false,
+                version: VERSION_3,
+                exe,
+            });
+        }
+    }
+    out
 }
 
 fn find_missing(settings: &[IconSetting], explorer: HWND, known: &[TrayId]) -> Vec<Icon> {
@@ -221,8 +377,12 @@ fn holds(explorer: HWND, hwnd: u32, uid: u32) -> bool {
     still_holds(explorer, hwnd, uid) == Some(true)
 }
 
-/// The same; None when Explorer didn't answer.
+/// The same; None when Explorer didn't answer. Windows 10's Explorer doesn't
+/// answer this query at all, so stale icons there are dropped by window.
 pub fn still_holds(explorer: HWND, hwnd: u32, uid: u32) -> Option<bool> {
+    if !crate::support::is_windows_11() {
+        return None;
+    }
     let q = icon_query(QUERY_SIZE, hwnd, uid);
     let cds = COPYDATASTRUCT { dwData: DATA_ICON_RECT, cbData: q.len() as u32, lpData: q.as_ptr() as *mut _ };
     let mut answer = 0usize;

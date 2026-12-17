@@ -299,9 +299,22 @@ fn adopt_from(shared: &Shared, explorer: HWND) -> usize {
     // Not under the lock: Explorer may be slow, and apps may be adding.
     let known: Vec<TrayId> = lock(&shared.store).icons().iter().map(|i| i.id).collect();
     let found = held::missing_icons(&settings::read_settings(), explorer, &known);
-    let added = found.into_iter().filter(|i| lock(&shared.store).adopt(i.clone())).count();
+    let mut hwnds = Vec::new();
+    let mut added = 0;
+    for icon in found {
+        let hwnd = icon.hwnd;
+        if lock(&shared.store).adopt(icon) {
+            added += 1;
+            hwnds.push(hwnd);
+        }
+    }
     if added > 0 {
         log::debug(&format!("tray: {added} icon(s) taken from Windows' taskbar"));
+        // On Windows 10 the icons were read from Explorer's toolbar with the
+        // app's callback; ask the apps to add them properly (picture, version).
+        if !crate::support::is_windows_11() {
+            held::ask_again(&hwnds);
+        }
         shared.tx.send(AppEvent::TrayChanged);
     }
     added
