@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile};
+use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject};
 use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, IsUserAnAdmin, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink};
@@ -59,31 +60,81 @@ pub fn folder_in(picked: &Path) -> PathBuf {
     if own { picked.into() } else { picked.join(NAME) }
 }
 
-/// Ends the running app, wherever it was started from.
-fn quit_running() -> Result<(), String> {
-    let Ok(app) = (unsafe { FindWindowW(CLASS_NAME, None) }) else { return Ok(()) };
-    end(app).map_err(|e| trf("PixelPerch is still running and couldn't be closed: {}", &[&e]))
+/// Whether `path` is a PixelPerch process in `dir`: the app, its watchdog, or
+/// an older copy still running from a file an update renamed.
+fn is_ours(path: &Path, dir: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let same = path.parent().is_some_and(|p| p.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()));
+    same && (name == EXE || name.starts_with(OLD))
 }
 
-fn end(app: HWND) -> windows::core::Result<()> {
+/// Pids of PixelPerch processes running from `dir`, besides this one.
+fn processes_in(dir: &Path) -> Vec<u32> {
+    let mut out = Vec::new();
+    let me = std::process::id();
     unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(app, Some(&mut pid));
-        let process = match OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) {
-            Ok(p) => p,
-            // It has ended meanwhile.
-            Err(_) if FindWindowW(CLASS_NAME, None).is_err() => return Ok(()),
-            Err(e) => return Err(e),
-        };
-        let _ = PostMessageW(Some(app), WM_APP_QUIT, WPARAM(0), LPARAM(0));
-        let mut done = Ok(());
-        if WaitForSingleObject(process, ENDING.as_millis() as u32) != WAIT_OBJECT_0 {
-            done = TerminateProcess(process, 1);
-            WaitForSingleObject(process, 2000);
+        let Ok(all) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(all, &mut e).is_ok();
+        while more {
+            let pid = e.th32ProcessID;
+            if pid != 0 && pid != me && crate::taskmgr::sys::exe_path(pid).is_some_and(|p| is_ours(Path::new(&p), dir)) {
+                out.push(pid);
+            }
+            more = Process32NextW(all, &mut e).is_ok();
         }
-        let _ = CloseHandle(process);
-        done
+        let _ = CloseHandle(all);
     }
+    out
+}
+
+/// Ends the running app, wherever it was started from, and every copy in
+/// `dir`: an older one that didn't end and holds its renamed file, or a
+/// watchdog. Without them the old exe can't be put aside.
+fn quit_running(dir: &Path) -> Result<(), String> {
+    let app = unsafe { FindWindowW(CLASS_NAME, None) }.ok();
+    let mut pids = processes_in(dir);
+    if let Some(app) = app {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(app, Some(&mut pid)) };
+        if pid != 0 && !pids.contains(&pid) {
+            pids.push(pid);
+        }
+        // Asked to end by itself first: it gives Windows' taskbar back.
+        let _ = unsafe { PostMessageW(Some(app), WM_APP_QUIT, WPARAM(0), LPARAM(0)) };
+    }
+    let mut handles = Vec::new();
+    for pid in pids {
+        match unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) } {
+            Ok(h) => handles.push(h),
+            // It has ended meanwhile.
+            Err(_) if crate::taskmgr::sys::exe_path(pid).is_none() => {}
+            Err(e) => {
+                for h in handles {
+                    let _ = unsafe { CloseHandle(h) };
+                }
+                return Err(trf("PixelPerch is still running and couldn't be closed: {}", &[&e]));
+            }
+        }
+    }
+    let deadline = Instant::now() + ENDING;
+    for h in &handles {
+        let left = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+        let _ = unsafe { WaitForSingleObject(*h, left) };
+    }
+    let mut done = Ok(());
+    for h in &handles {
+        if unsafe { WaitForSingleObject(*h, 0) } != WAIT_OBJECT_0 {
+            if let Err(e) = unsafe { TerminateProcess(*h, 1) } {
+                done = Err(e);
+            }
+            let _ = unsafe { WaitForSingleObject(*h, 2000) };
+        }
+    }
+    for h in handles {
+        let _ = unsafe { CloseHandle(h) };
+    }
+    done.map_err(|e| trf("PixelPerch is still running and couldn't be closed: {}", &[&e]))
 }
 
 /// Lays `program` ready in `dir`. Whatever is wrong with the folder shows
@@ -93,21 +144,34 @@ fn stage(program: &[u8], dir: &Path) -> io::Result<()> {
     std::fs::write(dir.join(NEW), program)
 }
 
+/// A free name for the exe being replaced. An older one that is still
+/// running can be renamed but not deleted, so it may hold `pixelperch.old`.
+fn aside_path(dir: &Path) -> PathBuf {
+    let old = dir.join(OLD);
+    if !old.exists() || std::fs::remove_file(&old).is_ok() {
+        return old;
+    }
+    (1..)
+        .map(|n| dir.join(format!("{OLD}.{n}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| dir.join(format!("{OLD}.{}", std::process::id())))
+}
+
 /// Makes what `stage` laid there the app. One that is there (or still
 /// running) is moved aside first, and comes back if anything goes wrong.
 fn swap(dir: &Path) -> io::Result<()> {
-    let (exe, new, old) = (dir.join(EXE), dir.join(NEW), dir.join(OLD));
+    let (exe, new) = (dir.join(EXE), dir.join(NEW));
     // A virus scanner or the program's last moments can hold it.
-    let had = exe.is_file();
-    if had {
-        patiently(|| {
-            let _ = std::fs::remove_file(&old);
-            std::fs::rename(&exe, &old)
-        })?;
+    let aside = exe.is_file().then(|| aside_path(dir));
+    if let Some(aside) = &aside
+        && let Err(e) = patiently(|| std::fs::rename(&exe, aside))
+    {
+        let _ = std::fs::remove_file(&new);
+        return Err(e);
     }
     if let Err(e) = patiently(|| std::fs::rename(&new, &exe)) {
-        if had {
-            let _ = std::fs::rename(&old, &exe);
+        if let Some(aside) = &aside {
+            let _ = std::fs::rename(aside, &exe);
         }
         let _ = std::fs::remove_file(&new);
         return Err(e);
@@ -125,15 +189,40 @@ fn patiently(act: impl Fn() -> io::Result<()>) -> io::Result<()> {
     }
 }
 
+/// Old copies an update moved aside, and a new one it left when it failed.
+fn leftovers(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy().to_ascii_lowercase();
+            if name == NEW || name == OLD || name.starts_with(&format!("{OLD}.")) {
+                out.push(e.path());
+            }
+        }
+    }
+    out
+}
+
 /// At the app's start: what it took the place of goes.
 pub fn tidy(dir: &Path) {
-    let old = dir.join(OLD);
-    if !old.exists() {
+    let left = leftovers(dir);
+    if left.is_empty() {
         return;
     }
     crate::net::spawn("setup-tidy", move || {
         // Its watchdog can take a moment to end.
-        if let Err(e) = patiently(|| std::fs::remove_file(&old)) {
+        let gone = patiently(|| {
+            for p in &left {
+                match std::fs::remove_file(p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        });
+        if let Err(e) = gone {
             log::debug(&format!("setup: the old version is still there: {e}"));
         }
     });
@@ -150,7 +239,7 @@ pub fn install(dir: &Path, notifications: bool) -> Result<Option<Outcome>, Strin
     let program = this_as(true)?;
     let unfit = |e: io::Error| trf("It couldn't be put in that folder: {}", &[&e]);
     stage(&program, dir).map_err(unfit)?;
-    quit_running()?;
+    quit_running(dir)?;
     if let Err(e) = swap(dir) {
         // The one that was closed goes on.
         if let Some(d) = installed().filter(|d| d.join(EXE).is_file()) {
@@ -177,7 +266,7 @@ pub fn update(dir: &Path) -> Result<(), String> {
     }
     let done = this_as(true).and_then(|program| {
         stage(&program, dir).map_err(|e| e.to_string())?;
-        quit_running()?;
+        quit_running(dir)?;
         swap(dir).map_err(|e| e.to_string())?;
         // Copies that were only unpacked aren't in Windows' list.
         if installed().is_some_and(|d| d == dir) {
@@ -265,7 +354,7 @@ pub fn uninstall(dir: &Path, data: bool) -> Result<(), String> {
     if !dir.join(EXE).is_file() {
         return Err(tr("PixelPerch isn't in that folder any more").into());
     }
-    quit_running()?;
+    quit_running(dir)?;
     // All or nothing: its watchdog, or a scanner, can still hold it.
     if let Err(e) = patiently(|| free(&dir.join(EXE))) {
         let _ = start(dir);
@@ -291,8 +380,8 @@ fn free(exe: &Path) -> io::Result<()> {
 /// Only what is ours; the folder too, if nothing else is in it.
 fn remove_files(dir: &Path, data: bool) -> io::Result<()> {
     patiently(|| std::fs::remove_file(dir.join(EXE)))?;
-    for left in [OLD, NEW] {
-        let _ = std::fs::remove_file(dir.join(left));
+    for left in leftovers(dir) {
+        let _ = std::fs::remove_file(left);
     }
     let kept = dir.join("data");
     if data && kept.is_dir() {
@@ -346,7 +435,7 @@ mod tests {
         assert_eq!(std::fs::read(d.join(EXE)).unwrap(), b"two");
         assert_eq!(std::fs::read(d.join("data").join("config.toml")).unwrap(), b"theme");
         tidy(&d);
-        patiently(|| if d.join(OLD).exists() { Err(io::ErrorKind::ResourceBusy.into()) } else { Ok(()) }).unwrap();
+        patiently(|| if leftovers(&d).is_empty() { Ok(()) } else { Err(io::ErrorKind::ResourceBusy.into()) }).unwrap();
         assert!(!d.join(NEW).exists());
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
@@ -364,6 +453,34 @@ mod tests {
         assert!(busy && free(&d.join(EXE)).is_ok());
         assert_eq!(std::fs::read(d.join(EXE)).unwrap(), b"new");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_old_copy_that_cannot_be_removed_does_not_block_the_swap() {
+        let d = folder("stuck-old");
+        std::fs::write(d.join(EXE), b"old").unwrap();
+        std::fs::write(d.join(OLD), b"older").unwrap();
+        // A running exe can be renamed but not deleted: the old one stays.
+        let held = std::fs::OpenOptions::new().read(true).write(true).open(d.join(OLD)).unwrap();
+        put(b"new", &d).unwrap();
+        assert_eq!(std::fs::read(d.join(EXE)).unwrap(), b"new");
+        assert!(d.join(OLD).exists());
+        drop(held);
+        tidy(&d);
+        patiently(|| if leftovers(&d).is_empty() { Ok(()) } else { Err(io::ErrorKind::ResourceBusy.into()) }).unwrap();
+        assert_eq!(std::fs::read(d.join(EXE)).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_copies_in_the_same_folder_are_ours() {
+        let d = Path::new(r"C:\Apps\PixelPerch");
+        assert!(is_ours(Path::new(r"C:\Apps\PixelPerch\pixelperch.exe"), d));
+        assert!(is_ours(Path::new(r"C:\Apps\PixelPerch\pixelperch.old"), d));
+        assert!(is_ours(Path::new(r"C:\Apps\PixelPerch\pixelperch.old.1"), d));
+        assert!(!is_ours(Path::new(r"C:\Apps\PixelPerch\PixelPerch-Setup.exe"), d));
+        assert!(!is_ours(Path::new(r"C:\Apps\PixelPerch\pixelperch.new"), d));
+        assert!(!is_ours(Path::new(r"C:\Other\pixelperch.exe"), d));
     }
 
     #[test]

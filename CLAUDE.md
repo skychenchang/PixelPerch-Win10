@@ -374,8 +374,10 @@ When trying things in the running app on somebody's PC:
 - Names in a program's version resource may come with a wrong length; they end at
   the first zero (`first_string` in `taskmgr/sys.rs`).
 - `WM_CLOSE` to the app's windows is not "quit". `WM_APP_QUIT` is.
-- A running exe can be renamed but not deleted. Updating relies on that;
-  `pixelperch.old` is removed at the next start.
+- A running exe can be renamed but not deleted. Updating relies on that; the
+  copies it moves aside (`pixelperch.old`, `pixelperch.old.N`) are removed at
+  the next start. An update ends every copy running from its folder, including
+  one without a window (an older version that didn't end).
 - The text painter centres vertically in its rectangle. Give text only the
   height of the lines it needs.
 - Text on a composition surface must sit at whole pixels, or it shakes from one
