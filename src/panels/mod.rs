@@ -186,6 +186,10 @@ pub trait Panel {
     fn on_key(&mut self, _key: VIRTUAL_KEY, _ctx: &mut Ctx) -> bool {
         false
     }
+    /// The open island size this panel wants, when it adapts to its content.
+    fn expanded_size(&self, _cfg: &Config, _max_w: f32, _max_h: f32) -> Option<(f32, f32)> {
+        None
+    }
     /// The mouse button went down at a point of the island; true: the panel
     /// wants to know where it goes (`on_press_move`) until it is up.
     fn on_press(&mut self, _x: f32, _y: f32, _ctx: &mut Ctx) -> bool {

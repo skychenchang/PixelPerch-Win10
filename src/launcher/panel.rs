@@ -27,11 +27,13 @@ const BUTTON_H: f32 = 26.0;
 const WHEEL_STEP: f32 = 44.0;
 const MAX_APPS: usize = 256;
 /// Narrowest an automatically laid-out tile may get before a column is dropped.
-const AUTO_MIN_W: f32 = 64.0;
+const AUTO_MIN_W: f32 = 58.0;
 /// Shortest a tile may be before the grid scrolls instead of filling the panel.
 const MIN_TILE_H: f32 = 62.0;
-const AUTO_MAX_COLS: usize = 7;
-const CUSTOM_MAX_COLS: usize = 8;
+const AUTO_MAX_COLS: usize = 12;
+const CUSTOM_MAX_COLS: usize = 12;
+/// Fewest columns the open island aims for when there are enough apps.
+const ADAPTIVE_MIN_COLS: usize = 10;
 const TILE_ALPHA: u8 = 0x12;
 /// Pointer travel (DIP) that turns a press on a tile into a drag.
 const DRAG_START: f32 = 6.0;
@@ -155,6 +157,42 @@ struct GridMetrics {
 
 fn columns_from_config(raw: &str) -> Option<usize> {
     raw.trim().parse::<usize>().ok().filter(|n| (3..=CUSTOM_MAX_COLS).contains(n))
+}
+
+impl LauncherPanel {
+    /// Grows the open island so the grid can show more columns and rows as
+    /// apps are added, keeping tiles near their comfortable minimum size.
+    fn adaptive_expanded(&self, cfg: &crate::config::Config, max_w: f32, max_h: f32) -> Option<(f32, f32)> {
+        if self.show_all {
+            return None;
+        }
+        let items = if let Some(name) = &self.folder_view {
+            self.apps.iter().filter(|a| a.folder.as_deref() == Some(name.as_str())).count()
+        } else {
+            self.tile_refs().len()
+        };
+        let n = items + 1;
+        if n <= 1 {
+            return None;
+        }
+        let base_w = cfg.island.expanded_w.max(crate::layout::OPEN_WIDTH_MIN);
+        let base_h = cfg.island.expanded_h;
+        let cols = match self.columns_pref {
+            Some(c) => c.clamp(1, CUSTOM_MAX_COLS),
+            None => n.div_ceil(2).max(ADAPTIVE_MIN_COLS),
+        }
+        .min(n)
+        .clamp(1, CUSTOM_MAX_COLS);
+        let rows = n.div_ceil(cols);
+        let shoulder = crate::layout::shoulder_dip(&cfg.island, crate::layout::SizeClass::Expanded) * 2.0;
+        let chrome_w = 2.0 * crate::ui::tabs::PANEL_INSET + shoulder;
+        let chrome_h = crate::ui::tabs::TAB_ROW_HEIGHT + 6.0 + crate::ui::tabs::PANEL_INSET + HEADER_H + SEARCH_H;
+        let want_w = chrome_w + cols as f32 * AUTO_MIN_W + cols.saturating_sub(1) as f32 * GAP;
+        let want_h = chrome_h + rows as f32 * MIN_TILE_H + rows.saturating_sub(1) as f32 * GAP;
+        let w = want_w.clamp(base_w, max_w.max(base_w));
+        let h = want_h.clamp(base_h, max_h.max(base_h));
+        Some((w, h))
+    }
 }
 
 impl Default for LauncherPanel {
@@ -1060,6 +1098,10 @@ impl Panel for LauncherPanel {
         PanelId::Apps
     }
 
+    fn expanded_size(&self, cfg: &crate::config::Config, max_w: f32, max_h: f32) -> Option<(f32, f32)> {
+        self.adaptive_expanded(cfg, max_w, max_h)
+    }
+
     fn on_open(&mut self, ctx: &mut Ctx) {
         if self.file.is_none() {
             self.load(data_dir().join("apps.json"));
@@ -1472,7 +1514,7 @@ mod tests {
         let body = RectF { x: 0.0, y: 0.0, w: 528.0, h: 220.0 };
         let p = LauncherPanel::new();
         let m = p.metrics(body.w, body.h, 12);
-        assert!((3..=7).contains(&m.cols));
+        assert!((3..=12).contains(&m.cols));
         for i in 0..12 {
             let r = tile_at(i, m.cols, m.w, m.h, body, 0.0);
             assert!(r.x >= 0.0 && r.x + r.w <= body.w + 0.01);
@@ -1482,7 +1524,7 @@ mod tests {
         assert_eq!(few.cols, 2);
         assert!((few.h - body.h).abs() < 0.01);
         let many = p.metrics(body.w, body.h, 40);
-        assert_eq!(many.cols, 7);
+        assert_eq!(many.cols, 8);
         assert!(many.h < body.h);
         // A custom column count wins.
         let mut custom = LauncherPanel::new();
@@ -1490,7 +1532,29 @@ mod tests {
         assert_eq!(custom.metrics(body.w, body.h, 40).cols, 4);
         assert_eq!(columns_from_config("auto"), None);
         assert_eq!(columns_from_config("6"), Some(6));
+        assert_eq!(columns_from_config("12"), Some(12));
         assert_eq!(columns_from_config("99"), None);
+    }
+
+    #[test]
+    fn the_open_island_grows_with_more_apps() {
+        let cfg = crate::config::Config::default();
+        let mut p = LauncherPanel::new();
+        assert_eq!(p.adaptive_expanded(&cfg, 1200.0, 560.0), None);
+        p.apps = (0..14)
+            .map(|i| app(&format!("App {i}"), &format!(r"C:\A\a{i}.exe")))
+            .collect();
+        let (w, h) = p.adaptive_expanded(&cfg, 1200.0, 560.0).unwrap();
+        assert!(w > cfg.island.expanded_w, "wider for more columns");
+        assert_eq!(h, cfg.island.expanded_h, "two rows still fit");
+        let body_w = w - 2.0 * crate::ui::tabs::PANEL_INSET - 2.0 * crate::layout::SHOULDER_DIP;
+        let body_h = h - crate::ui::tabs::TAB_ROW_HEIGHT - 6.0 - crate::ui::tabs::PANEL_INSET - HEADER_H - SEARCH_H;
+        assert_eq!(p.metrics(body_w, body_h, 15).cols, 10);
+        p.apps = (0..40)
+            .map(|i| app(&format!("App {i}"), &format!(r"C:\A\a{i}.exe")))
+            .collect();
+        let (_, h2) = p.adaptive_expanded(&cfg, 1200.0, 560.0).unwrap();
+        assert!(h2 > h, "taller when more rows are needed");
     }
 
     #[test]

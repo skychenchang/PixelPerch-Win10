@@ -20,7 +20,7 @@ fn panel_words(id: PanelId) -> &'static str {
 const SEARCH_KEYS: &[(&str, &str)] = &[("alt+space", k!("Alt+Space")), ("ctrl+space", k!("Ctrl+Space")), ("off", k!("Off"))];
 const SHOT_KEYS: &[(&str, &str)] = &[("ctrl+printscreen", k!("Ctrl+Print Screen")), ("ctrl+shift+s", k!("Ctrl+Shift+S")), ("off", k!("Off"))];
 const DESKTOP_KEYS: &[(&str, &str)] = &[("ctrl+alt+d", k!("Ctrl+Alt+D")), ("ctrl+alt+h", k!("Ctrl+Alt+H")), ("off", k!("Off"))];
-const APP_COLUMNS: &[(&str, &str)] = &[("auto", k!("Auto")), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")];
+const APP_COLUMNS: &[(&str, &str)] = &[("auto", k!("Auto")), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8"), ("9", "9"), ("10", "10"), ("11", "11"), ("12", "12")];
 
 fn chosen_text(options: &'static [(&'static str, &'static str)], value: &str) -> &'static str {
     options.iter().find(|(v, _)| v.eq_ignore_ascii_case(value.trim())).map_or("", |(v, _)| *v)

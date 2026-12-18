@@ -147,6 +147,8 @@ pub struct App {
     text: TextCache,
     monitor: MonitorInfo,
     monitor_count: usize,
+    /// Open-island size in DIPs: config, or larger when the active tab adapts.
+    expanded_size: (f32, f32),
     size: SizeClass,
     presence: Presence,
     dwell: HoverDwell,
@@ -465,6 +467,7 @@ impl App {
         crate::music::session::set_player(&cfg.music.player);
         let panels = arrange_panels(&panel_ids(&cfg), Vec::new(), &tx);
         config::watch::spawn(config::data_dir(), tx.clone());
+        let expanded_size = island_size_dip(&cfg.island, SizeClass::Expanded);
         let mut app = App {
             cfg: ConfigHolder { current: cfg },
             config_text: read_config_text(),
@@ -477,6 +480,7 @@ impl App {
             text: TextCache::default(),
             monitor,
             monitor_count: monitors::enumerate().len(),
+            expanded_size,
             size: SizeClass::Collapsed,
             presence: Presence::Normal,
             dwell: HoverDwell::default(),
@@ -918,9 +922,46 @@ impl App {
         }
     }
 
+    /// The island config with the open size the active tab asks for.
+    fn expanded_cfg(&self) -> crate::config::IslandCfg {
+        let mut cfg = self.cfg.current.island.clone();
+        cfg.expanded_w = self.expanded_size.0;
+        cfg.expanded_h = self.expanded_size.1;
+        cfg
+    }
+
+    fn island_size(&self, size: SizeClass) -> (f32, f32) {
+        if size == SizeClass::Expanded {
+            self.expanded_size
+        } else {
+            island_size_dip(&self.cfg.current.island, size)
+        }
+    }
+
+    /// Picks the open size from the active panel; true when it changed.
+    fn sync_expanded_size(&mut self) -> bool {
+        let s = self.monitor.scale;
+        let screen = self.monitor.rect;
+        let max_w = ((screen.width() as f32 / s) - 80.0).max(crate::layout::OPEN_WIDTH_MIN);
+        let max_h = ((screen.height() as f32 / s) - 160.0).clamp(200.0, 560.0);
+        let want = self.panels.get(self.active).and_then(|p| p.expanded_size(&self.cfg.current, max_w, max_h));
+        let mut cfg = self.cfg.current.island.clone();
+        if let Some((w, h)) = want {
+            cfg.expanded_w = w;
+            cfg.expanded_h = h;
+        }
+        let size = island_size_dip(&cfg, SizeClass::Expanded);
+        if size != self.expanded_size {
+            self.expanded_size = size;
+            true
+        } else {
+            false
+        }
+    }
+
     /// The content surface is always expanded-size; the island clip reveals part of it.
     fn resize_content(&mut self) -> Result<()> {
-        let (w, h) = island_size_dip(&self.cfg.current.island, SizeClass::Expanded);
+        let (w, h) = self.expanded_size;
         let s = self.monitor.scale;
         self.visual.resize_content(&self.dev, (w * s).ceil(), (h * s).ceil())
     }
@@ -931,14 +972,14 @@ impl App {
     /// the island springs to its new size and place inside it. The window
     /// moves only for another monitor or island settings.
     pub fn place(&mut self, size: SizeClass, animate: bool) -> Result<()> {
-        let island = &self.cfg.current.island;
+        let island = self.expanded_cfg();
         let scale = self.monitor.scale;
         let area = self.island_area();
-        let target = island_rect(area, scale, island, size);
-        let (radius, hang, shoulder) = shape_of(island, size, scale);
+        let target = island_rect(area, scale, &island, size);
+        let (radius, hang, shoulder) = shape_of(&island, size, scale);
         let seen = !unseen(size, self.is_live(), island.idle);
         let tsize = Vector2 { x: target.width() as f32, y: target.height() as f32 };
-        let frame = frame_rect(area, scale, island);
+        let frame = frame_rect(area, scale, &island);
         let moved = self.window_rect != frame;
         if moved {
             self.move_window(frame)?;
@@ -975,7 +1016,8 @@ impl App {
 
     /// A bar came, went or moved: the island goes below it, or back up.
     fn follow_work_area(&mut self) {
-        let frame = frame_rect(self.island_area(), self.monitor.scale, &self.cfg.current.island);
+        let island = self.expanded_cfg();
+        let frame = frame_rect(self.island_area(), self.monitor.scale, &island);
         if frame != self.window_rect
             && let Err(e) = self.place(self.size, false)
         {
@@ -1030,10 +1072,14 @@ impl App {
     /// Redraws the content surface for the current state.
     fn redraw(&mut self) {
         let started = crate::perf::enabled().then(std::time::Instant::now);
+        if self.size == SizeClass::Expanded && self.sync_expanded_size() {
+            let _ = self.resize_content().and_then(|_| self.place(SizeClass::Expanded, false));
+        }
         let theme = self.cfg.current.active_theme().clone();
-        let (cw, ch) = island_size_dip(&self.cfg.current.island, self.size);
+        let island = self.expanded_cfg();
+        let (cw, ch) = island_size_dip(&island, self.size);
         // Draw inside the body: a hanging notch's shoulders take the outer columns.
-        let sh = crate::layout::shoulder_dip(&self.cfg.current.island, self.size);
+        let sh = crate::layout::shoulder_dip(&island, self.size);
         let full = RectF { x: sh, y: 0.0, w: cw - 2.0 * sh, h: ch };
         let size = self.size;
         let active = self.active;
@@ -1221,7 +1267,7 @@ impl App {
         if self.size != SizeClass::Expanded {
             self.hover.set_pointer(None);
         }
-        let (cw, ch) = island_size_dip(&self.cfg.current.island, self.size);
+        let (cw, ch) = self.island_size(self.size);
         self.hover.set_area(RectF { x: 0.0, y: 0.0, w: cw, h: ch });
         if !self.hover.sync(&self.hits) {
             return;
@@ -1321,11 +1367,12 @@ impl App {
         overlay::set_click_through(self.hwnd(), false);
         let _ = self.visual.set_content_opacity(0.0);
         let _ = self.visual.set_bars(None);
-        if let Err(e) = self.place(SizeClass::Expanded, true) {
+        self.with_active(|p, ctx| p.on_open(ctx));
+        self.sync_expanded_size();
+        if let Err(e) = self.resize_content().and_then(|_| self.place(SizeClass::Expanded, true)) {
             log::debug(&format!("expand failed: {e}"));
             return;
         }
-        self.with_active(|p, ctx| p.on_open(ctx));
         self.redraw();
         self.look_at_wallpaper(false);
         let _ = self.visual.fade_content(1.0, FADE_IN_MS, FADE_IN_DELAY_MS);
@@ -1415,6 +1462,9 @@ impl App {
         }
         self.active = idx;
         self.with_active(|p, ctx| p.on_open(ctx));
+        if self.size == SizeClass::Expanded && self.sync_expanded_size() {
+            let _ = self.resize_content().and_then(|_| self.place(SizeClass::Expanded, false));
+        }
         self.redraw();
     }
 
@@ -1791,6 +1841,7 @@ impl App {
         if let Some(m) = choose_monitor(&self.cfg.current) {
             self.monitor = m;
         }
+        self.sync_expanded_size();
         if let Err(e) = self.resize_content().and_then(|_| self.place(self.size, false)) {
             log::debug(&format!("place failed: {e}"));
         }

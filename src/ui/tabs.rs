@@ -10,7 +10,7 @@ use crate::ui::painter::{Align, Painter, TextStyle};
 pub const TAB_ROW_HEIGHT: f32 = 40.0;
 const TAB_SIZE: f32 = 32.0;
 /// The room between a tab's content and the island's sides and bottom.
-const PANEL_INSET: f32 = 16.0;
+pub const PANEL_INSET: f32 = 16.0;
 const TAB_GAP: f32 = 4.0;
 /// The corners of the light around a tab's icon.
 const TAB_LIGHT_R: f32 = 9.0;
