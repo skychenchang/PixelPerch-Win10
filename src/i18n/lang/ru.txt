@@ -724,3 +724,11 @@ Back	Назад
 No apps found	Приложения не найдены
 New folder	Новая папка
 Search apps	Поиск приложений
+Hide desktop icons	Скрыть значки рабочего стола
+Hide the desktop icons; the shortcut below toggles them too	Скрывает значки рабочего стола; сочетание ниже тоже переключает их
+Desktop icons key	Клавиша значков рабочего стола
+Shows or hides the desktop icons from any app	Показывает или скрывает значки рабочего стола из любого приложения
+Reduce motion	Меньше движения
+Turn off most animations, besides Windows' animation setting	Отключает большинство анимаций, помимо настройки анимации Windows
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

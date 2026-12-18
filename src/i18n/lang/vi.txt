@@ -724,3 +724,11 @@ Back	Quay lại
 No apps found	Không tìm thấy ứng dụng
 New folder	Thư mục mới
 Search apps	Tìm ứng dụng
+Hide desktop icons	Ẩn biểu tượng máy tính
+Hide the desktop icons; the shortcut below toggles them too	Ẩn các biểu tượng trên màn hình nền; phím tắt bên dưới cũng chuyển đổi chúng
+Desktop icons key	Phím biểu tượng máy tính
+Shows or hides the desktop icons from any app	Hiện hoặc ẩn biểu tượng máy tính từ bất kỳ ứng dụng nào
+Reduce motion	Giảm chuyển động
+Turn off most animations, besides Windows' animation setting	Tắt hầu hết hiệu ứng, ngoài cài đặt hiệu ứng của Windows
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

@@ -21,14 +21,14 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, KillTimer, SetTimer, WM_TIMER, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetSystemMetrics, GetWindowLongPtrW, HICON, IDC_ARROW, IMAGE_ICON, IsIconic, LR_DEFAULTCOLOR, LoadCursorW, LoadIconW, LoadImageW, MINMAXINFO,
     SM_CXSMICON, SM_CYSMICON, RegisterClassExW, SW_RESTORE, SW_SHOWNORMAL,
     SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_ACTIVATE, WM_CAPTURECHANGED,
-    WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_CHAR, WM_CLOSE, WM_DPICHANGED, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
     WM_SIZE, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, Result, w};
@@ -45,6 +45,7 @@ use crate::layout::RectF;
 use crate::log;
 use crate::render::device::RenderDevice;
 use crate::update::Status;
+use crate::ui::field::Field;
 use crate::ui::painter::{Align, Painter, TextCache, TextStyle, draw_on};
 use crate::ui::touch;
 
@@ -60,6 +61,10 @@ const TITLE_Y: f32 = 26.0;
 const SUBTITLE_Y: f32 = 64.0;
 /// Where the page's cards start to show (they scroll under the title).
 const TOP: f32 = 104.0;
+/// The settings search box, at the right of the page's title.
+const SEARCH_W: f32 = 220.0;
+const SEARCH_H: f32 = 32.0;
+const SEARCH_Y: f32 = 26.0;
 /// Pages get no wider than this, however wide the window.
 const CONTENT_MAX_W: f32 = 1400.0;
 /// Between two cards.
@@ -112,6 +117,7 @@ enum Hit {
     InstallUpdate,
     Cal(CalHit),
     Apps(AppsHit),
+    Search,
 }
 
 /// Looks again while a calendar link is being checked.
@@ -157,6 +163,8 @@ struct View {
     size: (f32, f32),
     /// The switch flipped last: its table, key, the side it went to, and when.
     flip: Option<(&'static str, &'static str, bool, Instant)>,
+    /// The settings search box.
+    search: Field,
 }
 
 /// Opens the Settings window, or brings it forward if it is already open.
@@ -325,7 +333,7 @@ impl Win {
             content,
             surface,
             text: TextCache::default(),
-            view: View { pages: pages(), page: 0, cfg: read_config(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr: Pointer::default(), size: (0.0, 0.0), flip: None },
+            view: View { pages: pages(), page: 0, cfg: read_config(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr: Pointer::default(), size: (0.0, 0.0), flip: None, search: Field::default() },
             hits: Vec::new(),
             finger: None,
             tracking: false,
@@ -346,8 +354,45 @@ impl Win {
             }
             WM_ACTIVATE => {
                 // Pick up edits made in the file or the island meanwhile.
+                if (wparam.0 & 0xFFFF) == 0 {
+                    self.view.search.let_go();
+                }
                 self.view.cfg = read_config();
                 self.redraw();
+                return None;
+            }
+            WM_CHAR => {
+                if self.view.search.active() {
+                    if let Some(c) = char::from_u32(wparam.0 as u32) {
+                        if c == '\u{1b}' {
+                            self.view.search.text.clear();
+                            self.view.search.let_go();
+                        } else {
+                            self.view.search.type_char(c);
+                        }
+                        self.search_changed();
+                        self.redraw();
+                    }
+                    return Some(LRESULT(0));
+                }
+                return None;
+            }
+            WM_KEYDOWN => {
+                if self.view.search.active() {
+                    match VIRTUAL_KEY(wparam.0 as u16) {
+                        VK_ESCAPE => {
+                            self.view.search.text.clear();
+                            self.view.search.let_go();
+                            self.search_changed();
+                            self.redraw();
+                        }
+                        VK_RETURN => {
+                            self.view.search.let_go();
+                            self.redraw();
+                        }
+                        _ => {}
+                    }
+                }
                 return None;
             }
             WM_LBUTTONDOWN => {
@@ -541,11 +586,29 @@ impl Win {
         self.hits.iter().rev().find(|(r, _)| x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h).map(|(_, h)| h.clone())
     }
 
+    fn search_changed(&mut self) {
+        let q = self.view.query();
+        if !q.is_empty() && !self.view.page_matches(self.view.page, &q) {
+            if let Some(i) = (0..self.view.pages.len()).find(|i| self.view.page_matches(*i, &q)) {
+                self.view.page = i;
+            }
+        }
+        self.view.scroll = 0.0;
+        self.view.clamp_scroll();
+    }
+
     fn on_down(&mut self, (x, y): (f32, f32)) {
         let Some(hit) = self.hit_at((x, y)) else {
+            self.view.search.let_go();
             return;
         };
+        if !matches!(hit, Hit::Search) {
+            self.view.search.let_go();
+        }
         match hit {
+            Hit::Search => {
+                self.view.search.focus(self.hwnd);
+            }
             Hit::Nav(i) => {
                 self.view.page = i;
                 self.view.scroll = 0.0;
@@ -713,15 +776,56 @@ impl View {
 
     fn draw_sidebar(&self, p: &mut Painter, h: f32, hits: &mut Vec<(RectF, Hit)>) {
         draw_brand(p);
-        for (i, page) in self.pages.iter().enumerate() {
-            let r = RectF { x: NAV_X, y: NAV_TOP + i as f32 * NAV_STEP, w: SIDEBAR_W - 2.0 * NAV_X, h: NAV_H };
-            self.draw_nav(p, r, page, i == self.page);
+        let q = self.query();
+        let shown: Vec<usize> = (0..self.pages.len()).filter(|i| self.page_matches(*i, &q)).collect();
+        for (slot, &i) in shown.iter().enumerate() {
+            let r = RectF { x: NAV_X, y: NAV_TOP + slot as f32 * NAV_STEP, w: SIDEBAR_W - 2.0 * NAV_X, h: NAV_H };
+            self.draw_nav(p, r, &self.pages[i], i == self.page);
             hits.push((r, Hit::Nav(i)));
         }
-        if let Some(r) = support_spot(h, self.pages.len()) {
+        if shown.is_empty() && !q.is_empty() {
+            let st = TextStyle { size: 12.0, color: p.theme.subtext, ..TextStyle::default() };
+            p.text(&tr("No matches"), RectF { x: NAV_X + 14.0, y: NAV_TOP + 8.0, w: SIDEBAR_W - 2.0 * NAV_X - 20.0, h: 20.0 }, &st);
+        }
+        if let Some(r) = support_spot(h, shown.len()) {
             self.draw_support(p, r);
             hits.push((r, Hit::Support));
         }
+    }
+
+    fn query(&self) -> String {
+        self.search.text.trim().to_lowercase()
+    }
+
+    fn row_matches(&self, r: &Row, q: &str) -> bool {
+        if q.is_empty() {
+            return true;
+        }
+        let words = [tr(r.label), tr(r.desc), r.label, r.desc];
+        words.iter().any(|w| w.to_lowercase().contains(q))
+    }
+
+    fn page_matches(&self, i: usize, q: &str) -> bool {
+        if q.is_empty() {
+            return true;
+        }
+        let page = &self.pages[i];
+        [tr(page.title), tr(page.subtitle), page.title, page.subtitle].iter().any(|w| w.to_lowercase().contains(q)) || page.rows.iter().any(|r| self.row_matches(r, q))
+    }
+
+    fn shown_rows(&self, q: &str) -> Vec<usize> {
+        let page = &self.pages[self.page];
+        if q.is_empty() {
+            return (0..page.rows.len()).collect();
+        }
+        let hits: Vec<usize> = page.rows.iter().enumerate().filter(|(_, r)| self.row_matches(r, q)).map(|(i, _)| i).collect();
+        if !hits.is_empty() {
+            return hits;
+        }
+        if [tr(page.title), tr(page.subtitle), page.title, page.subtitle].iter().any(|w| w.to_lowercase().contains(q)) {
+            return (0..page.rows.len()).collect();
+        }
+        Vec::new()
     }
 
     /// The sidebar's Support link: a heart and its words, lit on hover.
@@ -757,23 +861,64 @@ impl View {
 
     /// Keeps the page's scroll within its content.
     fn clamp_scroll(&mut self) {
+        let q = self.query();
+        let view_h = self.size.1 - TOP;
+        if !q.is_empty() {
+            let rows = self.shown_rows(&q);
+            let total: f32 = rows.iter().map(|&i| self.row_height(&self.pages[self.page].rows[i]) + CARD_GAP).sum();
+            self.scroll = self.scroll.clamp(0.0, (total - view_h + BOTTOM_ROOM).max(0.0));
+            return;
+        }
         let page = &self.pages[self.page];
         let (_, rows) = stack(&self.row_heights(), &cards(&page.rows));
         let total = Self::preview_room(page) + rows;
-        let view_h = self.size.1 - TOP;
         self.scroll = self.scroll.clamp(0.0, (total - view_h + BOTTOM_ROOM).max(0.0));
     }
 
     fn draw_page(&self, p: &mut Painter, area: RectF, hits: &mut Vec<(RectF, Hit)>) {
         let page = &self.pages[self.page];
         let (x, w) = (area.x + PAD, self.content_w());
-        draw_head(p, page, x, w);
+        let q = self.query();
+        let head_w = if w > SEARCH_W + 160.0 { w - SEARCH_W - 16.0 } else { w };
+        draw_head(p, page, x, head_w);
+        if w > SEARCH_W + 160.0 {
+            let sr = RectF { x: x + w - SEARCH_W, y: SEARCH_Y, w: SEARCH_W, h: SEARCH_H };
+            let active = self.search.active();
+            p.round_rect(sr, SEARCH_H / 2.0, faint(if active { 0x26 } else { 0x16 }));
+            p.icon('\u{E721}', RectF { x: sr.x + 12.0, w: 14.0, ..sr }, 11.0, p.theme.subtext);
+            self.search.draw(p, RectF { x: sr.x + 34.0, w: sr.w - 46.0, ..sr }, &tr("Search"), 13.0);
+            hits.push((sr, Hit::Search));
+        }
         let view = RectF { x: area.x, y: TOP, w: area.w, h: area.h - TOP };
         if self.scroll > 0.0 {
             // A fine line where the cards slide under the title.
             widgets::hairline(p, area.x, TOP - 1.0, area.w);
         }
         p.push_clip(view);
+        if !q.is_empty() {
+            let rows = self.shown_rows(&q);
+            if rows.is_empty() {
+                let st = TextStyle { size: 13.0, color: p.theme.subtext, align: Align::Center, ..TextStyle::default() };
+                p.text(&tr("No matches"), RectF { y: TOP + 24.0, h: 20.0, ..area }, &st);
+            } else {
+                let mut y = TOP - self.scroll;
+                for i in rows {
+                    let r = RectF { x, y, w, h: self.row_height(&page.rows[i]) };
+                    if r.y + r.h > view.y && r.y < view.y + view.h {
+                        let c = row_card(r, true, true);
+                        widgets::card(p, c);
+                        if page.rows[i].control.flips() {
+                            widgets::card_lit(p, c, self.ptr.look(r));
+                        }
+                        self.draw_row(p, r, i, &page.rows[i], hits);
+                    }
+                    y += r.h + CARD_GAP;
+                }
+            }
+            p.pop_clip();
+            hits.retain(|(r, h)| matches!(h, Hit::Nav(_) | Hit::Search) || (r.y + r.h > view.y && r.y < view.y + view.h));
+            return;
+        }
         let mut y = TOP - self.scroll;
         if Self::preview_room(page) > 0.0 {
             self.draw_preview(p, RectF { x, y, w, h: PREVIEW_H });
@@ -1252,7 +1397,7 @@ mod tests {
     fn view(title: &str, ptr: Pointer) -> View {
         let pages = pages();
         let page = pages.iter().position(|p| p.title == title).expect("page");
-        let mut v = View { pages, page, cfg: Config::default(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr, size: (W, H), flip: None };
+        let mut v = View { pages, page, cfg: Config::default(), scroll: 0.0, drag: None, provider: 0, apps_said: None, ptr, size: (W, H), flip: None, search: Field::default() };
         v.clamp_scroll();
         v
     }
@@ -1261,6 +1406,23 @@ mod tests {
         let mut hits = Vec::new();
         crate::ui::painter::shot::take(name, W as u32, H as u32, |p| v.draw(p, true, &mut hits));
         hits
+    }
+
+    #[test]
+    fn settings_search_filters_rows_and_pages() {
+        let mut v = view("General", Pointer::default());
+        v.search = Field::typed("desktop");
+        let hits = drawn("settings-search", &v);
+        assert!(hits.iter().any(|(_, h)| matches!(h, Hit::Search)), "search box is drawn");
+        let rows = v.shown_rows("desktop");
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|&i| {
+            let r = &v.pages[v.page].rows[i];
+            tr(r.label).to_lowercase().contains("desktop") || tr(r.desc).to_lowercase().contains("desktop")
+        }));
+        assert!(!v.page_matches(v.page, "zzzzzz"));
+        let taskbar = v.pages.iter().position(|p| p.title == "Taskbar").expect("page");
+        assert!(v.page_matches(taskbar, "taskbar"));
     }
 
     #[test]

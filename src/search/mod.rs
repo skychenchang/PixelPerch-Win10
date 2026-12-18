@@ -3,6 +3,7 @@
 //! out, and only when it is picked.
 
 pub mod calc;
+pub mod fuzzy;
 pub mod index;
 pub mod pages;
 pub mod panel;
@@ -105,7 +106,10 @@ pub fn score(name: &str, query: &str) -> Option<u32> {
         return Some(30);
     }
     // One or two letters inside a word match nearly everything.
-    (query.chars().count() > 2 && asked.iter().all(|q| name.contains(q))).then_some(50)
+    if query.chars().count() > 2 && asked.iter().all(|q| name.contains(q)) {
+        return Some(50);
+    }
+    fuzzy::score(&name, &query)
 }
 
 /// A path's last part, and the folder it is in.

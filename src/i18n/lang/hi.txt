@@ -724,3 +724,11 @@ Back	वापस
 No apps found	कोई ऐप नहीं मिला
 New folder	नया फ़ोल्डर
 Search apps	ऐप्स खोजें
+Hide desktop icons	डेस्कटॉप आइकन छिपाएँ
+Hide the desktop icons; the shortcut below toggles them too	डेस्कटॉप आइकन छिपाता है; नीचे दिया शॉर्टकट भी उन्हें बदलता है
+Desktop icons key	डेस्कटॉप आइकन कुंजी
+Shows or hides the desktop icons from any app	किसी भी ऐप से डेस्कटॉप आइकन दिखाएँ या छिपाएँ
+Reduce motion	गति कम करें
+Turn off most animations, besides Windows' animation setting	Windows की एनिमेशन सेटिंग के अतिरिक्त अधिकांश एनिमेशन बंद करें
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

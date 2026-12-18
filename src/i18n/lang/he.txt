@@ -725,3 +725,11 @@ Back	חזרה
 No apps found	לא נמצאו אפליקציות
 New folder	תיקייה חדשה
 Search apps	חיפוש אפליקציות
+Hide desktop icons	הסתר סמלי שולחן עבודה
+Hide the desktop icons; the shortcut below toggles them too	מסתיר את סמלי שולחן העבודה; הקיצור למטה מחליף אותם גם כן
+Desktop icons key	מקש סמלי שולחן עבודה
+Shows or hides the desktop icons from any app	מציג או מסתיר את סמלי שולחן העבודה מכל אפליקציה
+Reduce motion	צמצום תנועה
+Turn off most animations, besides Windows' animation setting	מכבה את רוב ההנפשות, בנוסף להגדרת ההנפשות של Windows
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

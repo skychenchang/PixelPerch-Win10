@@ -124,11 +124,28 @@ pub struct General {
     /// Themes that don't choose an accent of their own use Windows' accent
     /// colour, and follow it when it changes. Off: the usual cyan.
     pub windows_accent: bool,
+    /// Keep the desktop icons hidden; applied at startup and toggled by hotkey.
+    pub hide_desktop_icons: bool,
+    /// The key that shows or hides the desktop icons.
+    pub desktop_icons_key: Hotkey,
+    /// Turn off most animations, besides Windows' own animation setting.
+    pub reduce_motion: bool,
 }
 
 impl Default for General {
     fn default() -> Self {
-        Self { start_with_windows: true, updates: true, show_tray_icon: true, follow: FollowMode::Follow, fixed_monitor: None, language: crate::i18n::SYSTEM.to_string(), windows_accent: false }
+        Self {
+            start_with_windows: true,
+            updates: true,
+            show_tray_icon: true,
+            follow: FollowMode::Follow,
+            fixed_monitor: None,
+            language: crate::i18n::SYSTEM.to_string(),
+            windows_accent: false,
+            hide_desktop_icons: false,
+            desktop_icons_key: Hotkey::parse("ctrl+alt+d").unwrap_or_default(),
+            reduce_motion: false,
+        }
     }
 }
 

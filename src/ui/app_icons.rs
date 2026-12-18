@@ -18,6 +18,8 @@ use crate::taskbar::pins::valid_app_id;
 
 /// Pictures are read at this size (px) and drawn smaller.
 const PX: i32 = 64;
+/// Loaded pictures kept at most; old ones are read again if needed.
+const MOST: usize = 512;
 
 thread_local! {
     /// None: asked for, or the app has no picture.
@@ -59,12 +61,20 @@ pub fn start(tx: EventSender) {
     }
 }
 
+fn trim(icons: &mut HashMap<String, Option<ID2D1Bitmap1>>) {
+    while icons.len() >= MOST {
+        let Some(old) = icons.iter().find(|(_, v)| v.is_some()).map(|(k, _)| k.clone()) else { break };
+        icons.remove(&old);
+    }
+}
+
 /// The picture of `aumid` if it is ready; the first time, it is asked for.
 pub fn get(aumid: &str) -> Option<ID2D1Bitmap1> {
     ICONS.with_borrow_mut(|icons| {
         if let Some(found) = icons.get(aumid) {
             return found.clone();
         }
+        trim(icons);
         icons.insert(aumid.to_string(), None);
         ASK.with_borrow(|a| a.as_ref().map(|a| a.send(aumid.to_string())));
         None
@@ -74,7 +84,12 @@ pub fn get(aumid: &str) -> Option<ID2D1Bitmap1> {
 /// A picture read on the thread, made ready to draw.
 pub fn add(dev: &RenderDevice, aumid: String, size: (u32, u32), pixels: &[u8]) {
     match upload_pbgra(dev, size.0, size.1, pixels) {
-        Ok(bmp) => ICONS.with_borrow_mut(|icons| icons.insert(aumid, Some(bmp))),
+        Ok(bmp) => ICONS.with_borrow_mut(|icons| {
+            if !icons.contains_key(&aumid) {
+                trim(icons);
+            }
+            icons.insert(aumid, Some(bmp))
+        }),
         Err(e) => {
             log::debug(&format!("app icon failed: {e}"));
             None

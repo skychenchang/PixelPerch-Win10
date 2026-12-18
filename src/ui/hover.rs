@@ -57,9 +57,19 @@ fn within(r: RectF, outer: RectF) -> bool {
     r.x >= outer.x - SLACK && r.y >= outer.y - SLACK && r.x + r.w <= outer.x + outer.w + SLACK && r.y + r.h <= outer.y + outer.h + SLACK
 }
 
-/// Whether Windows' "Animation effects" is on. Off, the highlight just
-/// appears.
+static REDUCE_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Settings' "Reduce motion": off, most animations are skipped too.
+pub fn set_reduce_motion(on: bool) {
+    REDUCE_MOTION.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether animations should run: Windows' "Animation effects" is on and
+/// the user hasn't asked for reduced motion. Off, highlights and moves just appear.
 pub fn animations_on() -> bool {
+    if REDUCE_MOTION.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
     let mut on = windows::core::BOOL(1);
     let read = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };

@@ -19,6 +19,7 @@ fn panel_words(id: PanelId) -> &'static str {
 
 const SEARCH_KEYS: &[(&str, &str)] = &[("alt+space", k!("Alt+Space")), ("ctrl+space", k!("Ctrl+Space")), ("off", k!("Off"))];
 const SHOT_KEYS: &[(&str, &str)] = &[("ctrl+printscreen", k!("Ctrl+Print Screen")), ("ctrl+shift+s", k!("Ctrl+Shift+S")), ("off", k!("Off"))];
+const DESKTOP_KEYS: &[(&str, &str)] = &[("ctrl+alt+d", k!("Ctrl+Alt+D")), ("ctrl+alt+h", k!("Ctrl+Alt+H")), ("off", k!("Off"))];
 
 /// Which of `options` is in use; none when config.toml has other keys.
 fn chosen_key(options: &'static [(&'static str, &'static str)], key: Hotkey) -> &'static str {
@@ -148,6 +149,18 @@ pub fn pages() -> Vec<Page> {
                     k!("Without it, right-click the island for Settings and Quit"),
                     toggle("general", "show_tray_icon", |c| c.general.show_tray_icon),
                 ),
+                row(k!("Hide desktop icons"), k!("Hide the desktop icons; the shortcut below toggles them too"), toggle("general", "hide_desktop_icons", |c| c.general.hide_desktop_icons)),
+                row(
+                    k!("Desktop icons key"),
+                    k!("Shows or hides the desktop icons from any app"),
+                    Control::Choice {
+                        table: "general",
+                        key: "desktop_icons_key",
+                        options: DESKTOP_KEYS,
+                        get: |c| chosen_key(DESKTOP_KEYS, c.general.desktop_icons_key),
+                    },
+                ),
+                row(k!("Reduce motion"), k!("Turn off most animations, besides Windows' animation setting"), toggle("general", "reduce_motion", |c| c.general.reduce_motion)),
                 row(
                     k!("Screen"),
                     k!("Which monitor shows the island"),
@@ -678,7 +691,7 @@ mod tests {
 
     #[test]
     fn rows_are_grouped_into_cards() {
-        assert_eq!(cards_of("General"), [0..3, 3..8, 8..11, 11..12]);
+        assert_eq!(cards_of("General"), [0..6, 6..11, 11..14, 14..15]);
         // The theme cards stand alone; sizes and corners each have their own card.
         assert_eq!(cards_of("Appearance"), [0..1, 1..5, 5..9, 9..12]);
         let behaviour = cards_of("Behaviour");

@@ -22,6 +22,7 @@ mod monitors;
 mod music;
 mod net;
 mod panels;
+mod perf;
 mod settings;
 mod shelf;
 mod setup;
@@ -74,6 +75,7 @@ pub fn ui_thread() -> Result<DispatcherQueueController> {
 }
 
 fn run() -> Result<()> {
+    perf::init();
     // `pixelperch.exe --settings` opens the Settings window.
     let args: Vec<String> = std::env::args().collect();
     // `pixelperch.exe --watchdog <pid>` restores Windows' taskbar if that

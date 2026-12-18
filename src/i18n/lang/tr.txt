@@ -724,3 +724,11 @@ Back	Geri
 No apps found	Uygulama bulunamadı
 New folder	Yeni klasör
 Search apps	Uygulama ara
+Hide desktop icons	Masaüstü simgelerini gizle
+Hide the desktop icons; the shortcut below toggles them too	Masaüstü simgelerini gizler; aşağıdaki kısayol da bunları değiştirir
+Desktop icons key	Masaüstü simgeleri tuşu
+Shows or hides the desktop icons from any app	Herhangi bir uygulamadan masaüstü simgelerini gösterir veya gizler
+Reduce motion	Hareketi azalt
+Turn off most animations, besides Windows' animation setting	Windows'un animasyon ayarına ek olarak çoğu animasyonu kapatır
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

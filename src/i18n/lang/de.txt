@@ -724,3 +724,11 @@ Back	Zurück
 No apps found	Keine Apps gefunden
 New folder	Neuer Ordner
 Search apps	Apps suchen
+Hide desktop icons	Desktop-Symbole ausblenden
+Hide the desktop icons; the shortcut below toggles them too	Blendet die Desktop-Symbole aus; das Kürzel unten schaltet sie ebenfalls um
+Desktop icons key	Kürzel für Desktop-Symbole
+Shows or hides the desktop icons from any app	Blendet die Desktop-Symbole aus jedem Programm ein oder aus
+Reduce motion	Bewegung reduzieren
+Turn off most animations, besides Windows' animation setting	Schaltet die meisten Animationen zusätzlich zu Windows' Animationseinstellung ab
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

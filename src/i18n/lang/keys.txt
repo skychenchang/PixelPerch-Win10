@@ -113,6 +113,8 @@ Couldn't keep a copy of your own wallpaper, so nothing was changed
 Couldn't save the picture
 Couldn't save the picture: {}
 Counts an app's new notifications on its icon
+Ctrl+Alt+D
+Ctrl+Alt+H
 Ctrl+Print Screen
 Ctrl+Shift+S
 Ctrl+Space
@@ -126,6 +128,7 @@ Default apps
 Delete it?
 Delete settings and history too
 Desktop PCs only
+Desktop icons key
 Disconnect
 Disconnected
 Display
@@ -192,7 +195,9 @@ Heavy rain
 Hidden
 Hidden (password). Click to copy it again.
 Hidden on screen and encrypted for your Windows account
+Hide desktop icons
 Hide in fullscreen
+Hide the desktop icons; the shortcut below toggles them too
 Hide the dock
 Hides Windows' taskbar while on. Right-click the dock for Show Windows taskbar.
 Hold it down and drag
@@ -435,6 +440,7 @@ Rain
 Ready to paste; each one is saved in your Screenshots folder too
 Recent
 Recovery
+Reduce motion
 Reminder
 Remote Desktop
 Remove
@@ -481,6 +487,7 @@ Show notifications
 Show tray icon
 Showers
 Shown when you have more than one; a click switches
+Shows or hides the desktop icons from any app
 Shows when it's muted or in use; a click opens its settings
 Shrink to a thin line so it never covers tabs
 Side
@@ -590,6 +597,7 @@ Try another word, or another tab
 Turn auto-hide off
 Turn auto-hide on
 Turn off an app's banners in Windows to see it only here
+Turn off most animations, besides Windows' animation setting
 Turn on location for desktop apps to see networks
 Turn on the color filter shortcut in Settings once
 Type your town to see it here

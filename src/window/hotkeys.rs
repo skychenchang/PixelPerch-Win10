@@ -15,9 +15,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 pub enum Job {
     Search = 1,
     Screenshot = 2,
+    DesktopIcons = 3,
 }
 
-pub const JOBS: [Job; 2] = [Job::Search, Job::Screenshot];
+pub const JOBS: [Job; 3] = [Job::Search, Job::Screenshot, Job::DesktopIcons];
 
 impl Job {
     pub fn from_id(id: usize) -> Option<Job> {

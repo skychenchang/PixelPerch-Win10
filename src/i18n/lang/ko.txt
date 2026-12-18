@@ -724,3 +724,11 @@ Back	뒤로
 No apps found	앱을 찾을 수 없습니다
 New folder	새 폴더
 Search apps	앱 검색
+Hide desktop icons	바탕 화면 아이콘 숨기기
+Hide the desktop icons; the shortcut below toggles them too	바탕 화면 아이콘을 숨깁니다. 아래 단축키로도 전환할 수 있습니다
+Desktop icons key	바탕 화면 아이콘 키
+Shows or hides the desktop icons from any app	모든 앱에서 바탕 화면 아이콘을 표시하거나 숨깁니다
+Reduce motion	동작 줄이기
+Turn off most animations, besides Windows' animation setting	Windows 애니메이션 설정과 별개로 대부분의 애니메이션을 끕니다
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

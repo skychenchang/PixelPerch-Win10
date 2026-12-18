@@ -724,3 +724,11 @@ Back	Voltar
 No apps found	Nenhum app encontrado
 New folder	Nova pasta
 Search apps	Buscar apps
+Hide desktop icons	Ocultar ícones da área de trabalho
+Hide the desktop icons; the shortcut below toggles them too	Oculta os ícones da área de trabalho; o atalho abaixo também os alterna
+Desktop icons key	Tecla dos ícones da área de trabalho
+Shows or hides the desktop icons from any app	Mostra ou oculta os ícones da área de trabalho em qualquer app
+Reduce motion	Reduzir movimento
+Turn off most animations, besides Windows' animation setting	Desativa a maioria das animações, além da configuração de animação do Windows
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

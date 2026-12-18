@@ -724,3 +724,11 @@ Back	返回
 No apps found	未找到应用
 New folder	新建文件夹
 Search apps	搜索应用
+Hide desktop icons	隐藏桌面图标
+Hide the desktop icons; the shortcut below toggles them too	隐藏桌面上的图标；下方快捷键也可切换
+Desktop icons key	桌面图标快捷键
+Shows or hides the desktop icons from any app	在任意应用中显示或隐藏桌面图标
+Reduce motion	减少动态效果
+Turn off most animations, besides Windows' animation setting	除 Windows 动画设置外，再关闭大部分动画
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

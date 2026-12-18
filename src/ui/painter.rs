@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP};
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
     DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
     DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
@@ -86,11 +86,19 @@ fn font_installed(file: &'static str) -> bool {
     found
 }
 
+type FormatKey = (u32, u16, Family, Align, bool, Lang, bool);
+type LayoutKey = (String, u32, u16, Family, Align, bool, bool, Lang, u32, u32);
+type WidthKey = (String, u32, u16, Family, Lang);
+
 /// Text formats are cached by (size, weight, family, align, single line,
 /// language): the language's locale picks the glyphs DirectWrite falls back to.
+/// Layouts and measured widths are cached too, so repeated frames do not
+/// reshape the same words.
 #[derive(Default)]
 pub struct TextCache {
-    formats: RefCell<HashMap<(u32, u16, Family, Align, bool, Lang, bool), IDWriteTextFormat>>,
+    formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
+    layouts: RefCell<HashMap<LayoutKey, IDWriteTextLayout>>,
+    widths: RefCell<HashMap<WidthKey, f32>>,
 }
 
 fn d2d_color(c: Rgba) -> D2D1_COLOR_F {
@@ -275,16 +283,28 @@ impl Painter<'_> {
             return 0.0;
         }
         let fam = if st.mono { Family::Mono } else { Family::Text };
+        let lang = crate::i18n::current();
+        let key = (s.to_string(), (st.size * 10.0) as u32, st.weight, fam, lang);
+        if let Some(w) = self.cache.widths.borrow().get(&key) {
+            return *w;
+        }
         let Some(f) = self.format(st.size, st.weight, fam, Align::Left, true, false) else { return 0.0 };
         let wide: Vec<u16> = s.encode_utf16().collect();
-        unsafe {
+        crate::perf::text_layout();
+        let width = unsafe {
             let Ok(layout) = self.dwrite.CreateTextLayout(&wide, &f, f32::MAX, st.size * 2.0) else { return 0.0 };
             let mut m = windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_METRICS::default();
             match layout.GetMetrics(&mut m) {
                 Ok(()) => m.widthIncludingTrailingWhitespace,
                 Err(_) => 0.0,
             }
+        };
+        let mut widths = self.cache.widths.borrow_mut();
+        if widths.len() >= 1024 {
+            widths.clear();
         }
+        widths.insert(key, width);
+        width
     }
 
     /// Text of several lines, `w` wide, from the top down.
@@ -312,11 +332,31 @@ impl Painter<'_> {
     #[allow(clippy::too_many_arguments)]
     fn draw_string(&mut self, s: &str, r: RectF, size: f32, weight: u16, fam: Family, align: Align, single: bool, c: Rgba) {
         let rtl = fam == Family::Text && right_to_left(s);
-        let Some(f) = self.format(size, weight, fam, align, single, rtl) else { return };
+        let lang = crate::i18n::current();
+        let w = r.w.max(1.0);
+        let h = r.h.max(1.0);
+        let key = (s.to_string(), (size * 10.0) as u32, weight, fam, align, single, rtl, lang, (w * 10.0) as u32, (h * 10.0) as u32);
+        let layout = if let Some(found) = self.cache.layouts.borrow().get(&key) {
+            crate::perf::text_hit();
+            Some(found.clone())
+        } else {
+            let Some(f) = self.format(size, weight, fam, align, single, rtl) else { return };
+            let wide: Vec<u16> = s.encode_utf16().collect();
+            crate::perf::text_layout();
+            let made = unsafe { self.dwrite.CreateTextLayout(&wide, &f, w, h).ok() };
+            if let Some(found) = &made {
+                let mut layouts = self.cache.layouts.borrow_mut();
+                if layouts.len() >= 768 {
+                    layouts.clear();
+                }
+                layouts.insert(key, found.clone());
+            }
+            made
+        };
+        let Some(layout) = layout else { return };
         self.set(c);
-        let wide = HSTRING::from(s);
         unsafe {
-            self.ctx.DrawText(&wide, &f, &d2d_rect(r), &self.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            self.ctx.DrawTextLayout(Vector2 { x: r.x, y: r.y }, &layout, &self.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
 
@@ -335,6 +375,7 @@ impl Painter<'_> {
 
     /// Draws a bitmap scaled to exactly `r`.
     pub fn scaled_image(&mut self, bmp: &ID2D1Bitmap1, r: RectF) {
+        crate::perf::image_scale();
         unsafe {
             let _ = self.ctx.DrawBitmap(bmp, Some(&d2d_rect(r)), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None);
         }

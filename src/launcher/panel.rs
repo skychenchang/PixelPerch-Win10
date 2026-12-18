@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP};
+
 use super::{LauncherApp, News, all_apps, choose, installed_target};
 use crate::config::{Rgba, data_dir};
 use crate::events::AppEvent;
@@ -125,6 +127,8 @@ pub struct LauncherPanel {
     /// Where the tiles were drawn, for presses and drops.
     tiles: Vec<TileHit>,
     drag: Option<Drag>,
+    /// The tile chosen by the arrow keys (index among actionable tiles).
+    selected: usize,
 }
 
 impl Default for LauncherPanel {
@@ -144,6 +148,7 @@ impl Default for LauncherPanel {
             over_body: false,
             tiles: Vec::new(),
             drag: None,
+            selected: 0,
         }
     }
 }
@@ -346,28 +351,109 @@ impl LauncherPanel {
     }
 
     fn matches(name: &str, q: &str) -> bool {
-        q.is_empty() || name.to_lowercase().contains(q)
+        q.is_empty() || crate::search::score(name, q).is_some()
     }
 
-    /// Apps matching the search, across folders too.
+    /// Apps matching the search, across folders too, best matches first.
     fn search_tiles(&self, q: &str) -> Vec<TileRef> {
-        self.apps
+        let mut rows: Vec<(u32, usize)> = self
+            .apps
             .iter()
             .enumerate()
-            .filter(|(_, a)| Self::matches(&a.name, q))
-            .map(|(i, _)| TileRef::App(i))
-            .collect()
+            .filter_map(|(i, a)| crate::search::score(&a.name, q).map(|s| (s, i)))
+            .collect();
+        rows.sort_by_key(|(s, i)| (*s, *i));
+        rows.into_iter().map(|(_, i)| TileRef::App(i)).collect()
     }
 
-    /// The apps in a folder, filtered by the search.
+    /// The apps in a folder, filtered and ranked by the search.
     fn folder_tiles(&self, name: &str) -> Vec<TileRef> {
         let q = self.query();
-        self.apps
+        let mut rows: Vec<(u32, usize)> = self
+            .apps
             .iter()
             .enumerate()
-            .filter(|(_, a)| a.folder.as_deref() == Some(name) && Self::matches(&a.name, &q))
-            .map(|(i, _)| TileRef::App(i))
-            .collect()
+            .filter(|(_, a)| a.folder.as_deref() == Some(name))
+            .filter_map(|(i, a)| {
+                if q.is_empty() {
+                    Some((0, i))
+                } else {
+                    crate::search::score(&a.name, &q).map(|s| (s, i))
+                }
+            })
+            .collect();
+        rows.sort_by_key(|(s, i)| (*s, *i));
+        rows.into_iter().map(|(_, i)| TileRef::App(i)).collect()
+    }
+
+    /// Windows' apps matching the search, best matches first.
+    fn all_list(&self) -> Vec<usize> {
+        let q = self.query();
+        let mut rows: Vec<(u32, usize)> = self
+            .all
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (name, _))| {
+                if q.is_empty() {
+                    Some((0, i))
+                } else {
+                    crate::search::score(name, &q).map(|s| (s, i))
+                }
+            })
+            .collect();
+        rows.sort_by_key(|(s, i)| (*s, *i));
+        rows.into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// Actionable tiles of the grid, without the Add tile.
+    fn grid_items(&self) -> Vec<TileRef> {
+        let q = self.query();
+        if let Some(name) = &self.folder_view {
+            self.folder_tiles(name)
+        } else if !q.is_empty() {
+            self.search_tiles(&q)
+        } else {
+            self.tile_refs()
+        }
+    }
+
+    fn pick(&mut self, i: usize, ctx: &mut Ctx) {
+        if let Some((name, id)) = self.all.get(i) {
+            let folder = self.folder_view.clone().filter(|f| self.folder_exists(f));
+            let app = LauncherApp { name: name.chars().take(32).collect(), target: installed_target(id), folder };
+            if self.add(app) {
+                crate::ui::app_icons::start(ctx.tx.clone());
+            }
+            self.show_all = false;
+            self.scroll = 0.0;
+            self.selected = 0;
+        }
+    }
+
+    fn activate_selected(&mut self, ctx: &mut Ctx) {
+        if self.show_all {
+            let list = self.all_list();
+            if let Some(&idx) = list.get(self.selected) {
+                self.pick(idx, ctx);
+            }
+            return;
+        }
+        let items = self.grid_items();
+        if let Some(item) = items.get(self.selected).cloned() {
+            match item {
+                TileRef::App(i) => {
+                    self.blur_search();
+                    self.open(i, ctx);
+                }
+                TileRef::Folder(name) => {
+                    self.clear_search();
+                    self.folder_view = Some(name);
+                    self.scroll = 0.0;
+                    self.selected = 0;
+                }
+                TileRef::Add => {}
+            }
+        }
     }
 
     fn reorder_tiles(&mut self, item: &DragItem, target: &TileRef, before: bool) {
@@ -526,6 +612,7 @@ impl LauncherPanel {
     fn clear_search(&mut self) {
         self.search.text.clear();
         self.search.release();
+        self.selected = 0;
     }
 
     fn columns(&self, w: f32) -> usize {
@@ -589,19 +676,10 @@ impl LauncherPanel {
         let q = self.query();
         let filtering = !q.is_empty();
         let folder = self.folder_view.clone();
-        let items: Vec<TileRef> = if let Some(name) = &folder {
-            let mut v = self.folder_tiles(name);
-            if !filtering {
-                v.push(TileRef::Add);
-            }
-            v
-        } else if filtering {
-            self.search_tiles(&q)
-        } else {
-            let mut v = self.tile_refs();
-            v.push(TileRef::Add);
-            v
-        };
+        let mut items = self.grid_items();
+        if !filtering {
+            items.push(TileRef::Add);
+        }
         if items.is_empty() {
             self.tiles.clear();
             let st = TextStyle { size: 12.5, color: theme.subtext, align: Align::Center, ..TextStyle::default() };
@@ -628,11 +706,21 @@ impl LauncherPanel {
         self.scroll = self.scroll.clamp(0.0, (content - body.h).max(0.0));
         crate::ui::scroll::report(body, self.scroll, content, false, WHEEL_STEP);
         p.push_clip(body);
-        let mut tile_hits = Vec::with_capacity(n);
-        for (i, item) in items.iter().enumerate() {
+        let actionable = n - usize::from(!filtering);
+        self.selected = self.selected.min(actionable.saturating_sub(1));
+        let first_row = (self.scroll / (TILE_H + GAP)).floor().max(0.0) as usize;
+        let last_row = ((self.scroll + body.h) / (TILE_H + GAP)).ceil() as usize;
+        let start = (first_row * cols).min(n);
+        let end = ((last_row + 1) * cols).min(n);
+        let mut tile_hits = Vec::with_capacity(end.saturating_sub(start));
+        for i in start..end {
+            let item = &items[i];
             let r = tile_at(i, cols, w, body, self.scroll);
             let Some(shown) = seen(r, body) else { continue };
             tile_hits.push(TileHit { rect: r, tile: item.clone() });
+            if i < actionable && i == self.selected {
+                p.round_rect_stroke(r, RADIUS, 1.5, theme.accent);
+            }
             match item {
                 TileRef::App(idx) => {
                     let Some(app) = self.apps.get(*idx) else { continue };
@@ -719,14 +807,7 @@ impl LauncherPanel {
             p.text(&words, RectF { y: grid.y + grid.h / 2.0 - 10.0, h: 20.0, ..grid }, &st);
             return;
         }
-        let q = self.query();
-        let list: Vec<usize> = self
-            .all
-            .iter()
-            .enumerate()
-            .filter(|(_, (name, _))| Self::matches(name, &q))
-            .map(|(i, _)| i)
-            .collect();
+        let list = self.all_list();
         if list.is_empty() {
             let st = TextStyle { size: 12.5, color: theme.subtext, align: Align::Center, ..TextStyle::default() };
             p.text(&tr("No apps found"), RectF { y: grid.y + grid.h / 2.0 - 10.0, h: 20.0, ..grid }, &st);
@@ -739,12 +820,20 @@ impl LauncherPanel {
         self.scroll = self.scroll.clamp(0.0, (content - grid.h).max(0.0));
         crate::ui::scroll::report(grid, self.scroll, content, false, WHEEL_STEP);
         p.push_clip(grid);
-        for (i, &idx) in list.iter().enumerate() {
+        self.selected = self.selected.min(list.len().saturating_sub(1));
+        let first_row = (self.scroll / (TILE_H + GAP)).floor().max(0.0) as usize;
+        let last_row = ((self.scroll + grid.h) / (TILE_H + GAP)).ceil() as usize;
+        let start = (first_row * cols).min(list.len());
+        let end = ((last_row + 1) * cols).min(list.len());
+        for (i, &idx) in list.iter().enumerate().take(end).skip(start) {
             let r = tile_at(i, cols, w, grid, self.scroll);
             let Some(shown) = seen(r, grid) else { continue };
             let (name, id) = &self.all[idx];
             let target = installed_target(id);
             draw_tile(p, r, name, &target);
+            if i == self.selected {
+                p.round_rect_stroke(r, RADIUS, 1.5, theme.accent);
+            }
             hits.push(HitRegion { rect: shown, action: Action::Launcher(LauncherAction::Pick(idx)), drag: false });
         }
         p.pop_clip();
@@ -882,6 +971,7 @@ impl Panel for LauncherPanel {
         if self.file.is_none() {
             self.load(data_dir().join("apps.json"));
         }
+        self.selected = 0;
         if !self.apps.is_empty() {
             crate::ui::app_icons::start(ctx.tx.clone());
         }
@@ -925,6 +1015,7 @@ impl Panel for LauncherPanel {
                 self.show_all = true;
                 self.scroll = 0.0;
                 self.drag = None;
+                self.selected = 0;
                 if self.all.is_empty() && !self.loading {
                     self.loading = true;
                     all_apps(ctx.tx.clone());
@@ -940,6 +1031,7 @@ impl Panel for LauncherPanel {
                 }
                 self.scroll = 0.0;
                 self.drag = None;
+                self.selected = 0;
             }
             LauncherAction::Open(i) => {
                 self.blur_search();
@@ -953,23 +1045,14 @@ impl Panel for LauncherPanel {
                     self.remove(*i);
                 }
             }
-            LauncherAction::Pick(i) => {
-                if let Some((name, id)) = self.all.get(*i) {
-                    let folder = self.folder_view.clone().filter(|f| self.folder_exists(f));
-                    let app = LauncherApp { name: name.chars().take(32).collect(), target: installed_target(id), folder };
-                    if self.add(app) {
-                        crate::ui::app_icons::start(ctx.tx.clone());
-                    }
-                    self.show_all = false;
-                    self.scroll = 0.0;
-                }
-            }
+            LauncherAction::Pick(i) => self.pick(*i, ctx),
             LauncherAction::OpenFolder(name) => {
                 if self.folder_exists(name) {
                     self.clear_search();
                     self.folder_view = Some(name.clone());
                     self.scroll = 0.0;
                     self.drag = None;
+                    self.selected = 0;
                 }
             }
             LauncherAction::RenameFolder(name) => {
@@ -977,6 +1060,7 @@ impl Panel for LauncherPanel {
                     self.clear_search();
                     self.folder_view = Some(name.clone());
                     self.scroll = 0.0;
+                    self.selected = 0;
                     self.start_rename(name, ctx);
                 }
             }
@@ -1019,7 +1103,7 @@ impl Panel for LauncherPanel {
         }
     }
 
-    fn on_char(&mut self, c: char, _ctx: &mut Ctx) -> bool {
+    fn on_char(&mut self, c: char, ctx: &mut Ctx) -> bool {
         if self.editing.is_some() {
             match c {
                 '\r' => self.commit_rename(),
@@ -1034,18 +1118,81 @@ impl Panel for LauncherPanel {
         }
         if self.search.active() {
             match c {
+                '\r' => self.activate_selected(ctx),
                 '\u{1b}' => {
                     if self.search.text.is_empty() {
                         self.search.release();
                     } else {
                         self.search.text.clear();
                     }
+                    self.selected = 0;
                 }
-                c => self.search.type_char(c),
+                c => {
+                    self.search.type_char(c);
+                    self.selected = 0;
+                }
             }
             return true;
         }
+        // Typing anywhere on the tab starts a search, as in Seelen's launcher.
+        if !c.is_control() {
+            self.search.focus(ctx.hwnd);
+            self.search.type_char(c);
+            self.selected = 0;
+            return true;
+        }
         false
+    }
+
+    fn on_key(&mut self, key: VIRTUAL_KEY, ctx: &mut Ctx) -> bool {
+        if self.editing.is_some() {
+            return false;
+        }
+        match key {
+            VK_ESCAPE => {
+                if !self.search.text.is_empty() {
+                    self.search.text.clear();
+                    self.selected = 0;
+                } else if self.show_all || self.folder_view.is_some() {
+                    self.on_action(&Action::Launcher(LauncherAction::Back), ctx);
+                } else if self.search.has_keyboard() {
+                    self.search.release();
+                } else {
+                    return false;
+                }
+                true
+            }
+            VK_RETURN => {
+                self.activate_selected(ctx);
+                true
+            }
+            VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN => {
+                let count = if self.show_all { self.all_list().len() } else { self.grid_items().len() };
+                if count == 0 {
+                    return false;
+                }
+                let cols = self.columns(self.body.w).max(1);
+                let cur = self.selected.min(count - 1);
+                let next = match key {
+                    VK_LEFT => cur.saturating_sub(1),
+                    VK_RIGHT => (cur + 1).min(count - 1),
+                    VK_UP => cur.saturating_sub(cols),
+                    VK_DOWN => (cur + cols).min(count - 1),
+                    _ => cur,
+                };
+                self.selected = next;
+                let row = next / cols;
+                let top = row as f32 * (TILE_H + GAP);
+                let view_h = if self.show_all { self.body.h - HINT_H } else { self.body.h }.max(TILE_H);
+                if top < self.scroll {
+                    self.scroll = top;
+                } else if top + TILE_H > self.scroll + view_h {
+                    self.scroll = top + TILE_H - view_h;
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     fn on_press(&mut self, x: f32, y: f32, _ctx: &mut Ctx) -> bool {

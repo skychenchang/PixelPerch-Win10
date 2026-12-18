@@ -724,3 +724,11 @@ Back	Retour
 No apps found	Aucune app trouvée
 New folder	Nouveau dossier
 Search apps	Rechercher une app
+Hide desktop icons	Masquer les icônes du bureau
+Hide the desktop icons; the shortcut below toggles them too	Masque les icônes du bureau ; le raccourci ci-dessous les bascule aussi
+Desktop icons key	Raccourci des icônes du bureau
+Shows or hides the desktop icons from any app	Affiche ou masque les icônes du bureau depuis n'importe quelle app
+Reduce motion	Réduire les animations
+Turn off most animations, besides Windows' animation setting	Désactive la plupart des animations, en plus du réglage Windows
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

@@ -94,6 +94,9 @@ const TIMER_ACCENT: usize = 15;
 const ACCENT_WAIT_MS: u32 = 300;
 /// The pointer moving over a scrolling tab wakes its bar this often at most (ms).
 const BAR_WAKE_MS: u64 = 500;
+/// Coalesces drag moves into at most one redraw per display frame.
+const TIMER_REDRAW: usize = 16;
+const REDRAW_MS: u32 = 15;
 const AREA_AGAIN_MS: u32 = 400;
 /// Room between a bar along the top and the island below it (DIP): more
 /// than a dock grows under the pointer.
@@ -222,6 +225,9 @@ pub struct App {
     picker: Option<Picker>,
     /// The screenshot waiting for the island to close is of the whole screen.
     shot_whole: bool,
+    /// A redraw was asked for while dragging; the timer flushes it.
+    redraw_pending: bool,
+    redraw_armed: bool,
     /// The wallpaper section a new picture comes from every day.
     daily_from: Option<crate::wallpaper::sources::Section>,
     /// The calendar was opened for want of music, not picked.
@@ -519,6 +525,8 @@ impl App {
             preview: None,
             picker: None,
             shot_whole: false,
+            redraw_pending: false,
+            redraw_armed: false,
             daily_from: None,
             stood_in: false,
             tray,
@@ -527,6 +535,8 @@ impl App {
         };
         app.resize_content()?;
         overlay::set_click_through(hwnd, true);
+        crate::window::desktop::set_hidden(app.cfg.current.general.hide_desktop_icons);
+        crate::ui::hover::set_reduce_motion(app.cfg.current.general.reduce_motion);
         taskbar::sync(&app.cfg.current, &app.dev, &app.tx);
         app.update_foreground_watch();
         app.presence = app.compute_presence();
@@ -623,6 +633,7 @@ impl App {
             let key = match job {
                 Job::Search if has(PanelId::Search) => self.cfg.current.search.key,
                 Job::Screenshot if has(PanelId::Tools) => self.cfg.current.screenshots.key,
+                Job::DesktopIcons => self.cfg.current.general.desktop_icons_key,
                 _ => Default::default(),
             };
             if !self.hotkeys.set(hwnd, job, key) {
@@ -641,6 +652,21 @@ impl App {
                     let _ = KillTimer(Some(hwnd), TIMER_KEYS);
                 }
             }
+        }
+    }
+
+    /// The desktop-icons key: flips the icons and keeps the setting in step.
+    fn toggle_desktop_icons(&mut self) {
+        let hidden = crate::window::desktop::hidden().unwrap_or(self.cfg.current.general.hide_desktop_icons);
+        let hide = !hidden;
+        match crate::settings::edit::save_keys("general", &[("hide_desktop_icons", &hide.to_string())]) {
+            Ok(_) => {
+                self.cfg.current.general.hide_desktop_icons = hide;
+                self.config_text = read_config_text();
+                crate::window::desktop::set_hidden(hide);
+                crate::settings::window::reread();
+            }
+            Err(e) => log::debug(&format!("desktop icons setting failed: {e}")),
         }
     }
 
@@ -990,8 +1016,20 @@ impl App {
         (self.target_rect.left - self.window_rect.left, self.target_rect.top - self.window_rect.top)
     }
 
+    /// Asks for a redraw at most once per display frame (for drag moves).
+    fn request_redraw(&mut self) {
+        self.redraw_pending = true;
+        if !self.redraw_armed {
+            self.redraw_armed = true;
+            unsafe {
+                SetTimer(Some(self.hwnd()), TIMER_REDRAW, REDRAW_MS, None);
+            }
+        }
+    }
+
     /// Redraws the content surface for the current state.
     fn redraw(&mut self) {
+        let started = crate::perf::enabled().then(std::time::Instant::now);
         let theme = self.cfg.current.active_theme().clone();
         let (cw, ch) = island_size_dip(&self.cfg.current.island, self.size);
         // Draw inside the body: a hanging notch's shoulders take the outer columns.
@@ -1082,6 +1120,9 @@ impl App {
             }
         }
         self.update_tick();
+        if let Some(started) = started {
+            crate::perf::redraw(started.elapsed());
+        }
     }
 
     /// Moves the scrollbar to the tab's thumb. It shows when the tab has been
@@ -1126,6 +1167,7 @@ impl App {
 
     /// One frame of the glide: the tab is scrolled to where it has got.
     fn glide_frame(&mut self) {
+        crate::perf::frame();
         let now = std::time::Instant::now();
         let dt = self.last_frame.map_or(0.016, |t| now.duration_since(t).as_secs_f32());
         self.last_frame = Some(now);
@@ -1170,7 +1212,7 @@ impl App {
         let to = info.offset_for(info.along(x, y) - into);
         self.panels[self.active].set_scroll(to);
         self.glide.jump(to);
-        self.redraw();
+        self.request_redraw();
     }
 
     /// Lights what the pointer is over (or puts the light out), from the hit
@@ -1676,6 +1718,8 @@ impl App {
             crate::settings::window::reread();
         }
         self.set_island_theme();
+        crate::window::desktop::set_hidden(self.cfg.current.general.hide_desktop_icons);
+        crate::ui::hover::set_reduce_motion(self.cfg.current.general.reduce_motion);
         crate::calendar::feeds::set_notes(self.cfg.current.calendar.notes);
         crate::music::session::set_player(&self.cfg.current.music.player);
         self.tray.set_visible(tray_visible(&self.cfg.current));
@@ -2229,6 +2273,7 @@ impl App {
                 match Job::from_id(wparam.0) {
                     Some(Job::Search) if self.picker.is_none() => self.toggle_search(),
                     Some(Job::Screenshot) => self.take_shot(false),
+                    Some(Job::DesktopIcons) => self.toggle_desktop_icons(),
                     _ => {}
                 }
                 Some(LRESULT(0))
@@ -2327,7 +2372,7 @@ impl App {
             WM_MOUSEMOVE if self.pressed_in => {
                 let (x, y) = self.dip_from_lparam(lparam);
                 self.panels[self.active].on_press_move(x, y);
-                self.redraw();
+                self.request_redraw();
                 Some(LRESULT(0))
             }
             WM_MOUSEMOVE if self.dragging.is_some() => {
@@ -2470,6 +2515,17 @@ impl App {
                 }
                 let (x, y) = self.island_px(lparam);
                 self.on_click(x, y);
+                Some(LRESULT(0))
+            }
+            WM_TIMER if wparam.0 == TIMER_REDRAW => {
+                self.redraw_armed = false;
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd()), TIMER_REDRAW);
+                }
+                if self.redraw_pending {
+                    self.redraw_pending = false;
+                    self.redraw();
+                }
                 Some(LRESULT(0))
             }
             WM_TIMER if wparam.0 == TIMER_TICK => {

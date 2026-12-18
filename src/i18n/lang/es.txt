@@ -724,3 +724,11 @@ Back	Atrás
 No apps found	No se encontraron apps
 New folder	Nueva carpeta
 Search apps	Buscar apps
+Hide desktop icons	Ocultar iconos del escritorio
+Hide the desktop icons; the shortcut below toggles them too	Oculta los iconos del escritorio; el atajo de abajo también los alterna
+Desktop icons key	Tecla de iconos del escritorio
+Shows or hides the desktop icons from any app	Muestra u oculta los iconos del escritorio desde cualquier app
+Reduce motion	Reducir movimiento
+Turn off most animations, besides Windows' animation setting	Desactiva la mayoría de animaciones, además del ajuste de animación de Windows
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

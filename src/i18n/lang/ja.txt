@@ -724,3 +724,11 @@ Back	戻る
 No apps found	アプリが見つかりません
 New folder	新しいフォルダー
 Search apps	アプリを検索
+Hide desktop icons	デスクトップ アイコンを隠す
+Hide the desktop icons; the shortcut below toggles them too	デスクトップのアイコンを隠します。下のショートカットでも切り替えられます
+Desktop icons key	デスクトップ アイコンのキー
+Shows or hides the desktop icons from any app	どのアプリからでもデスクトップ アイコンを表示/非表示にします
+Reduce motion	動きを減らす
+Turn off most animations, besides Windows' animation setting	Windows のアニメーション設定に加えて、ほとんどのアニメーションをオフにします
+Ctrl+Alt+D	Ctrl+Alt+D
+Ctrl+Alt+H	Ctrl+Alt+H

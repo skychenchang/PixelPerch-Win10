@@ -78,9 +78,12 @@ comments and order stay.
 | `popups/` | volume, brightness, Caps Lock and so on, and keeping Windows' own popups away |
 | `preview/` | Space on a file in Explorer |
 | `taskbar/` | the dock |
-| `settings/` | the Settings window |
+| `settings/` | the Settings window; header search filters rows/pages; General has desktop-icon hiding + hotkey and Reduce motion |
 | `setup/`, `update/` | installing, package identity, removing; updates |
 | `kept.rs`, `net.rs`, `log.rs`, `support.rs`, `autostart.rs` | small files in `data\`, web requests, debug output (never to disk), "this PC doesn't have that", starting with Windows |
+| `perf.rs` | opt-in counters (`PIXELPERCH_PERF=1`): redraws, text layout cache hits/misses, image scales, frames |
+
+Launcher search is fuzzy (`search/fuzzy.rs`) with keyboard navigation and virtualized tile/list drawing; `ui/app_icons.rs` keeps a bounded icon cache. Desktop icon hiding lives in `window/desktop.rs`.
 
 Every file starts with a `//!` comment saying what it is for. Read that first.
 
