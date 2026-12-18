@@ -40,6 +40,9 @@ try {
     $toml = [IO.File]::ReadAllText("$root\Cargo.toml")
     $new = ([regex]'(?m)^version = "[^"]*"').Replace($toml, "version = `"$Version`"", 1)
     if ($new -ne $toml) { [IO.File]::WriteAllText("$root\Cargo.toml", $new) }
+    # Keep the build machine's user folder and project path out of the exe.
+    $remap = "--remap-path-prefix=$env:USERPROFILE=. --remap-path-prefix=$root=."
+    $env:RUSTFLAGS = if ($env:RUSTFLAGS) { "$env:RUSTFLAGS $remap" } else { $remap }
     Step 'Tests' { cargo test --quiet }
     Step 'Build' { cargo build --release }
 
