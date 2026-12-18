@@ -732,3 +732,6 @@ Reduce motion	Меньше движения
 Turn off most animations, besides Windows' animation setting	Отключает большинство анимаций, помимо настройки анимации Windows
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	Добавить папку
+Icons per row	Значков в строке
+How many app icons fit in a row; Auto follows the width	Сколько значков приложений помещается в строке; «Авто» подстраивается под ширину

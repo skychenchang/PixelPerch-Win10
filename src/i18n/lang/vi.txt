@@ -732,3 +732,6 @@ Reduce motion	Giảm chuyển động
 Turn off most animations, besides Windows' animation setting	Tắt hầu hết hiệu ứng, ngoài cài đặt hiệu ứng của Windows
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	Thêm thư mục
+Icons per row	Biểu tượng mỗi hàng
+How many app icons fit in a row; Auto follows the width	Số biểu tượng ứng dụng vừa một hàng; Tự động theo chiều rộng

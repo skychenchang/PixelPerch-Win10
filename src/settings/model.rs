@@ -20,6 +20,11 @@ fn panel_words(id: PanelId) -> &'static str {
 const SEARCH_KEYS: &[(&str, &str)] = &[("alt+space", k!("Alt+Space")), ("ctrl+space", k!("Ctrl+Space")), ("off", k!("Off"))];
 const SHOT_KEYS: &[(&str, &str)] = &[("ctrl+printscreen", k!("Ctrl+Print Screen")), ("ctrl+shift+s", k!("Ctrl+Shift+S")), ("off", k!("Off"))];
 const DESKTOP_KEYS: &[(&str, &str)] = &[("ctrl+alt+d", k!("Ctrl+Alt+D")), ("ctrl+alt+h", k!("Ctrl+Alt+H")), ("off", k!("Off"))];
+const APP_COLUMNS: &[(&str, &str)] = &[("auto", k!("Auto")), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")];
+
+fn chosen_text(options: &'static [(&'static str, &'static str)], value: &str) -> &'static str {
+    options.iter().find(|(v, _)| v.eq_ignore_ascii_case(value.trim())).map_or("", |(v, _)| *v)
+}
 
 /// Which of `options` is in use; none when config.toml has other keys.
 fn chosen_key(options: &'static [(&'static str, &'static str)], key: Hotkey) -> &'static str {
@@ -161,6 +166,16 @@ pub fn pages() -> Vec<Page> {
                     },
                 ),
                 row(k!("Reduce motion"), k!("Turn off most animations, besides Windows' animation setting"), toggle("general", "reduce_motion", |c| c.general.reduce_motion)),
+                row(
+                    k!("Icons per row"),
+                    k!("How many app icons fit in a row; Auto follows the width"),
+                    Control::Choice {
+                        table: "apps",
+                        key: "columns",
+                        options: APP_COLUMNS,
+                        get: |c| chosen_text(APP_COLUMNS, &c.apps.columns),
+                    },
+                ),
                 row(
                     k!("Screen"),
                     k!("Which monitor shows the island"),
@@ -691,7 +706,7 @@ mod tests {
 
     #[test]
     fn rows_are_grouped_into_cards() {
-        assert_eq!(cards_of("General"), [0..6, 6..11, 11..14, 14..15]);
+        assert_eq!(cards_of("General"), [0..7, 7..12, 12..15, 15..16]);
         // The theme cards stand alone; sizes and corners each have their own card.
         assert_eq!(cards_of("Appearance"), [0..1, 1..5, 5..9, 9..12]);
         let behaviour = cards_of("Behaviour");

@@ -386,6 +386,20 @@ pub struct AiCfg {
     pub apps: Vec<AiApp>,
 }
 
+/// The Apps tab: how its icons are laid out.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AppsCfg {
+    /// Icons per row: `"auto"` fits the panel, or `3`..=`8`.
+    pub columns: String,
+}
+
+impl Default for AppsCfg {
+    fn default() -> Self {
+        Self { columns: "auto".into() }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct AiApp {
@@ -841,6 +855,7 @@ pub struct Config {
     pub preview: PreviewCfg,
     pub screenshots: ScreenshotsCfg,
     pub ai: AiCfg,
+    pub apps: AppsCfg,
 }
 
 impl Default for Config {
@@ -865,6 +880,7 @@ impl Default for Config {
             preview: PreviewCfg::default(),
             screenshots: ScreenshotsCfg::default(),
             ai: AiCfg::default(),
+            apps: AppsCfg::default(),
         };
         c.add_builtin_themes();
         c

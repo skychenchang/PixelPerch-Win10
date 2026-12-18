@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP};
 
-use super::{LauncherApp, News, all_apps, choose, installed_target};
+use super::{LauncherApp, News, all_apps, choose, choose_folder, installed_target};
 use crate::config::{Rgba, data_dir};
 use crate::events::AppEvent;
 use crate::i18n::tr;
@@ -20,15 +20,18 @@ use crate::ui::painter::{Align, Painter, TextStyle};
 const HEADER_H: f32 = 34.0;
 const SEARCH_H: f32 = 30.0;
 const HINT_H: f32 = 22.0;
-const TILE_W: f32 = 82.0;
-const TILE_H: f32 = 86.0;
 const GAP: f32 = 8.0;
 const RADIUS: f32 = 14.0;
-const ICON: f32 = 36.0;
 const LABEL_H: f32 = 16.0;
 const BUTTON_H: f32 = 26.0;
 const WHEEL_STEP: f32 = 44.0;
-const MAX_APPS: usize = 64;
+const MAX_APPS: usize = 256;
+/// Narrowest an automatically laid-out tile may get before a column is dropped.
+const AUTO_MIN_W: f32 = 64.0;
+/// Shortest a tile may be before the grid scrolls instead of filling the panel.
+const MIN_TILE_H: f32 = 62.0;
+const AUTO_MAX_COLS: usize = 7;
+const CUSTOM_MAX_COLS: usize = 8;
 const TILE_ALPHA: u8 = 0x12;
 /// Pointer travel (DIP) that turns a press on a tile into a drag.
 const DRAG_START: f32 = 6.0;
@@ -42,11 +45,17 @@ const GLYPH_BACK: char = '\u{E72B}';
 const GLYPH_CLOSE: char = '\u{E711}';
 const GLYPH_EDIT: char = '\u{E70F}';
 const GLYPH_SEARCH: char = '\u{E721}';
+const GLYPH_FOLDER: char = '\u{E8B7}';
+const GLYPH_DESKTOP: char = '\u{E7F4}';
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum LauncherAction {
     /// Pick a program or shortcut in Windows' dialog.
     Add,
+    /// Pick a folder and add every shortcut in it.
+    AddFolder,
+    /// Show or hide the desktop icons.
+    ToggleDesktopIcons,
     /// Show the apps Windows lists.
     AllApps,
     /// Back to the added apps, or out of a folder.
@@ -129,6 +138,23 @@ pub struct LauncherPanel {
     drag: Option<Drag>,
     /// The tile chosen by the arrow keys (index among actionable tiles).
     selected: usize,
+    /// Icons per row from config; None fits the panel width.
+    columns_pref: Option<usize>,
+    /// Columns and tile height used by the last draw, for keyboard moves.
+    grid_cols: usize,
+    grid_tile_h: f32,
+    desktop_hidden: bool,
+}
+
+#[derive(Clone, Copy)]
+struct GridMetrics {
+    cols: usize,
+    w: f32,
+    h: f32,
+}
+
+fn columns_from_config(raw: &str) -> Option<usize> {
+    raw.trim().parse::<usize>().ok().filter(|n| (3..=CUSTOM_MAX_COLS).contains(n))
 }
 
 impl Default for LauncherPanel {
@@ -149,6 +175,10 @@ impl Default for LauncherPanel {
             tiles: Vec::new(),
             drag: None,
             selected: 0,
+            columns_pref: None,
+            grid_cols: AUTO_MAX_COLS,
+            grid_tile_h: MIN_TILE_H,
+            desktop_hidden: false,
         }
     }
 }
@@ -239,6 +269,25 @@ impl LauncherPanel {
         self.normalize();
         self.save();
         true
+    }
+
+    fn add_many(&mut self, apps: impl IntoIterator<Item = LauncherApp>) -> usize {
+        let before = self.apps.len();
+        for app in apps {
+            if self.apps.len() >= MAX_APPS {
+                break;
+            }
+            if !opens(&app.target) || self.apps.iter().any(|a| a.target.eq_ignore_ascii_case(&app.target)) {
+                continue;
+            }
+            self.apps.push(app);
+        }
+        let added = self.apps.len() - before;
+        if added > 0 {
+            self.normalize();
+            self.save();
+        }
+        added
     }
 
     fn remove(&mut self, i: usize) {
@@ -615,8 +664,19 @@ impl LauncherPanel {
         self.selected = 0;
     }
 
-    fn columns(&self, w: f32) -> usize {
-        (((w + GAP) / (TILE_W + GAP)).floor() as usize).clamp(1, 7)
+    fn metrics(&self, w: f32, h: f32, n: usize) -> GridMetrics {
+        let auto = (((w + GAP) / (AUTO_MIN_W + GAP)).floor() as usize).clamp(1, AUTO_MAX_COLS);
+        let max_cols = self.columns_pref.unwrap_or(auto).clamp(1, CUSTOM_MAX_COLS);
+        let cols = n.clamp(1, max_cols);
+        let tile_w = (w - GAP * (cols - 1) as f32) / cols as f32;
+        let rows = n.div_ceil(cols).max(1);
+        let fits = rows as f32 * (MIN_TILE_H + GAP) - GAP <= h;
+        let tile_h = if fits {
+            (h - GAP * (rows - 1) as f32) / rows as f32
+        } else {
+            (tile_w * 0.9).clamp(MIN_TILE_H, 96.0)
+        };
+        GridMetrics { cols, w: tile_w, h: tile_h }
     }
 
     fn draw_header(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
@@ -630,11 +690,14 @@ impl LauncherPanel {
             button_at(p, area.x, y, back_w, &tr("Back"), GLYPH_BACK, hits, Action::Launcher(LauncherAction::Back));
             return;
         }
+        let folder_w = button_width(p, &tr("Add folder"));
+        let folder_x = add_x - GAP - folder_w;
+        button_at(p, folder_x, y, folder_w, &tr("Add folder"), GLYPH_FOLDER, hits, Action::Launcher(LauncherAction::AddFolder));
         if let Some(folder) = self.folder_view.clone() {
             let back_w = button_width(p, &tr("Back"));
             button_at(p, area.x, y, back_w, &tr("Back"), GLYPH_BACK, hits, Action::Launcher(LauncherAction::Back));
             let all_w = button_width(p, &tr("All apps"));
-            let all_x = add_x - GAP - all_w;
+            let all_x = folder_x - GAP - all_w;
             button_at(p, all_x, y, all_w, &tr("All apps"), GLYPH_APPS, hits, Action::Launcher(LauncherAction::AllApps));
             let field_x = area.x + back_w + GAP;
             let field_w = all_x - GAP - field_x;
@@ -644,7 +707,7 @@ impl LauncherPanel {
             return;
         }
         let all_w = button_width(p, &tr("All apps"));
-        button_at(p, add_x - GAP - all_w, y, all_w, &tr("All apps"), GLYPH_APPS, hits, Action::Launcher(LauncherAction::AllApps));
+        button_at(p, folder_x - GAP - all_w, y, all_w, &tr("All apps"), GLYPH_APPS, hits, Action::Launcher(LauncherAction::AllApps));
     }
 
     fn draw_folder_name(&mut self, p: &mut Painter, r: RectF, folder: &str, hits: &mut Vec<HitRegion>) {
@@ -663,12 +726,26 @@ impl LauncherPanel {
 
     fn draw_search(&mut self, p: &mut Painter, row: RectF, hits: &mut Vec<HitRegion>) {
         let theme = p.theme.clone();
-        let r = RectF { x: row.x, y: row.y + 2.0, w: row.w, h: SEARCH_H - 4.0 };
+        let label = tr("Hide desktop icons");
+        let st = TextStyle { size: 11.5, weight: 600, ..TextStyle::default() };
+        let tw = (12.0 + 13.0 + 5.0 + p.text_width(label, &st).ceil() + 10.0 + 28.0 + 10.0).max(104.0);
+        let toggle = RectF { x: row.x + row.w - tw, y: row.y + 2.0, w: tw, h: SEARCH_H - 4.0 };
+        let r = RectF { x: row.x, y: row.y + 2.0, w: (row.w - tw - GAP).max(60.0), h: SEARCH_H - 4.0 };
         let active = self.search.active();
         p.round_rect(r, r.h / 2.0, faint(theme.text, if active { 0x26 } else { 0x14 }));
         p.icon(GLYPH_SEARCH, RectF { x: r.x + 11.0, w: 14.0, ..r }, 11.0, theme.subtext);
         self.search.draw(p, RectF { x: r.x + 31.0, w: r.w - 43.0, ..r }, &tr("Search apps"), 12.0);
         hits.push(HitRegion { rect: r, action: Action::Launcher(LauncherAction::Search), drag: false });
+        let hidden = self.desktop_hidden;
+        p.round_rect(toggle, toggle.h / 2.0, if hidden { faint(theme.accent, 0x30) } else { faint(theme.text, 0x14) });
+        p.icon(GLYPH_DESKTOP, RectF { x: toggle.x + 11.0, w: 13.0, ..toggle }, 11.0, if hidden { theme.accent } else { theme.subtext });
+        let ts = TextStyle { size: 11.5, weight: 600, color: theme.text, ellipsis: true, ..TextStyle::default() };
+        p.text(label, RectF { x: toggle.x + 29.0, w: toggle.w - 29.0 - 38.0, ..toggle }, &ts);
+        let sw = RectF { x: toggle.x + toggle.w - 12.0 - 26.0, y: toggle.y + (toggle.h - 14.0) / 2.0, w: 26.0, h: 14.0 };
+        p.round_rect(sw, 7.0, if hidden { theme.accent } else { faint(theme.text, 0x33) });
+        let kx = if hidden { sw.x + sw.w - 7.0 } else { sw.x + 7.0 };
+        p.round_rect(RectF { x: kx - 5.0, y: sw.y + 2.0, w: 10.0, h: 10.0 }, 5.0, Rgba(0xFF, 0xFF, 0xFF, 0xFF));
+        hits.push(HitRegion { rect: toggle, action: Action::Launcher(LauncherAction::ToggleDesktopIcons), drag: false });
     }
 
     fn draw_grid(&mut self, p: &mut Painter, body: RectF, hits: &mut Vec<HitRegion>) {
@@ -698,24 +775,26 @@ impl LauncherPanel {
             }
             return;
         }
-        let cols = self.columns(body.w);
-        let w = (body.w - GAP * (cols - 1) as f32) / cols as f32;
         let n = items.len();
-        let rows = n.div_ceil(cols);
-        let content = rows as f32 * (TILE_H + GAP) - GAP;
+        let m = self.metrics(body.w, body.h, n);
+        self.grid_cols = m.cols;
+        self.grid_tile_h = m.h;
+        let rows = n.div_ceil(m.cols);
+        let step = m.h + GAP;
+        let content = rows as f32 * step - GAP;
         self.scroll = self.scroll.clamp(0.0, (content - body.h).max(0.0));
         crate::ui::scroll::report(body, self.scroll, content, false, WHEEL_STEP);
         p.push_clip(body);
         let actionable = n - usize::from(!filtering);
         self.selected = self.selected.min(actionable.saturating_sub(1));
-        let first_row = (self.scroll / (TILE_H + GAP)).floor().max(0.0) as usize;
-        let last_row = ((self.scroll + body.h) / (TILE_H + GAP)).ceil() as usize;
-        let start = (first_row * cols).min(n);
-        let end = ((last_row + 1) * cols).min(n);
+        let first_row = (self.scroll / step).floor().max(0.0) as usize;
+        let last_row = ((self.scroll + body.h) / step).ceil() as usize;
+        let start = (first_row * m.cols).min(n);
+        let end = ((last_row + 1) * m.cols).min(n);
         let mut tile_hits = Vec::with_capacity(end.saturating_sub(start));
         for i in start..end {
             let item = &items[i];
-            let r = tile_at(i, cols, w, body, self.scroll);
+            let r = tile_at(i, m.cols, m.w, m.h, body, self.scroll);
             let Some(shown) = seen(r, body) else { continue };
             tile_hits.push(TileHit { rect: r, tile: item.clone() });
             if i < actionable && i == self.selected {
@@ -813,20 +892,22 @@ impl LauncherPanel {
             p.text(&tr("No apps found"), RectF { y: grid.y + grid.h / 2.0 - 10.0, h: 20.0, ..grid }, &st);
             return;
         }
-        let cols = self.columns(grid.w);
-        let w = (grid.w - GAP * (cols - 1) as f32) / cols as f32;
-        let rows = list.len().div_ceil(cols);
-        let content = rows as f32 * (TILE_H + GAP) - GAP;
+        let m = self.metrics(grid.w, grid.h, list.len());
+        self.grid_cols = m.cols;
+        self.grid_tile_h = m.h;
+        let rows = list.len().div_ceil(m.cols);
+        let step = m.h + GAP;
+        let content = rows as f32 * step - GAP;
         self.scroll = self.scroll.clamp(0.0, (content - grid.h).max(0.0));
         crate::ui::scroll::report(grid, self.scroll, content, false, WHEEL_STEP);
         p.push_clip(grid);
         self.selected = self.selected.min(list.len().saturating_sub(1));
-        let first_row = (self.scroll / (TILE_H + GAP)).floor().max(0.0) as usize;
-        let last_row = ((self.scroll + grid.h) / (TILE_H + GAP)).ceil() as usize;
-        let start = (first_row * cols).min(list.len());
-        let end = ((last_row + 1) * cols).min(list.len());
+        let first_row = (self.scroll / step).floor().max(0.0) as usize;
+        let last_row = ((self.scroll + grid.h) / step).ceil() as usize;
+        let start = (first_row * m.cols).min(list.len());
+        let end = ((last_row + 1) * m.cols).min(list.len());
         for (i, &idx) in list.iter().enumerate().take(end).skip(start) {
-            let r = tile_at(i, cols, w, grid, self.scroll);
+            let r = tile_at(i, m.cols, m.w, m.h, grid, self.scroll);
             let Some(shown) = seen(r, grid) else { continue };
             let (name, id) = &self.all[idx];
             let target = installed_target(id);
@@ -890,25 +971,35 @@ fn seen(r: RectF, body: RectF) -> Option<RectF> {
     (bottom > top).then(|| RectF { y: top, h: bottom - top, ..r })
 }
 
-fn tile_at(i: usize, cols: usize, w: f32, body: RectF, scroll: f32) -> RectF {
+fn tile_at(i: usize, cols: usize, w: f32, h: f32, body: RectF, scroll: f32) -> RectF {
     RectF {
         x: body.x + (i % cols) as f32 * (w + GAP),
-        y: body.y + (i / cols) as f32 * (TILE_H + GAP) - scroll,
+        y: body.y + (i / cols) as f32 * (h + GAP) - scroll,
         w,
-        h: TILE_H,
+        h,
     }
+}
+
+/// Where a tile's picture and name sit: the picture follows the tile's size.
+fn tile_content(r: RectF) -> (RectF, f32) {
+    let side = (r.w.min(r.h) * 0.46).clamp(20.0, 56.0);
+    let content_h = side + 8.0 + LABEL_H;
+    let top = r.y + ((r.h - content_h) / 2.0).max(6.0);
+    let icon = RectF { x: r.x + (r.w - side) / 2.0, y: top, w: side, h: side };
+    (icon, top + side + 8.0)
 }
 
 fn draw_tile(p: &mut Painter, r: RectF, name: &str, target: &str) {
     let theme = p.theme.clone();
     p.round_rect(r, RADIUS, faint(theme.text, TILE_ALPHA));
-    let icon = RectF { x: r.x + (r.w - ICON) / 2.0, y: r.y + 12.0, w: ICON, h: ICON };
+    let (icon, label_y) = tile_content(r);
+    let glyph = (icon.w * 0.62).max(16.0);
     match crate::ui::app_icons::get(target) {
         Some(bmp) => p.scaled_image(&bmp, icon),
-        None => p.icon(GLYPH_APPS, icon, 22.0, theme.subtext),
+        None => p.icon(GLYPH_APPS, icon, glyph, theme.subtext),
     }
     let st = TextStyle { size: 10.5, weight: 500, color: theme.text, align: Align::Center, ellipsis: true, ..TextStyle::default() };
-    p.text(name, RectF { x: r.x + 4.0, y: r.y + 12.0 + ICON + 8.0, w: r.w - 8.0, h: LABEL_H }, &st);
+    p.text(name, RectF { x: r.x + 4.0, y: label_y, w: r.w - 8.0, h: LABEL_H }, &st);
 }
 
 fn draw_folder_preview(p: &mut Painter, r: RectF, apps: &[&LauncherApp]) {
@@ -920,11 +1011,12 @@ fn draw_folder_preview(p: &mut Painter, r: RectF, apps: &[&LauncherApp]) {
     match apps.len().min(4) {
         0 => {}
         1 => {
-            let s = 22.0;
+            let s = r.w * 0.62;
             mini(p, RectF { x: r.x + (r.w - s) / 2.0, y: r.y + (r.h - s) / 2.0, w: s, h: s }, apps[0]);
         }
         2 => {
-            let (s, g) = (16.0, 3.0);
+            let s = r.w * 0.44;
+            let g = r.w * 0.08;
             let x0 = r.x + (r.w - (2.0 * s + g)) / 2.0;
             let y0 = r.y + (r.h - s) / 2.0;
             for (k, app) in apps.iter().take(2).enumerate() {
@@ -932,7 +1024,8 @@ fn draw_folder_preview(p: &mut Painter, r: RectF, apps: &[&LauncherApp]) {
             }
         }
         _ => {
-            let (s, g) = (16.0, 3.0);
+            let s = r.w * 0.44;
+            let g = r.w * 0.08;
             let x0 = r.x + (r.w - (2.0 * s + g)) / 2.0;
             let y0 = r.y + (r.h - (2.0 * s + g)) / 2.0;
             for (k, app) in apps.iter().take(4).enumerate() {
@@ -947,19 +1040,19 @@ fn draw_folder_preview(p: &mut Painter, r: RectF, apps: &[&LauncherApp]) {
 fn draw_folder_tile(p: &mut Painter, r: RectF, name: &str, apps: &[&LauncherApp]) {
     let theme = p.theme.clone();
     p.round_rect(r, RADIUS, faint(theme.text, TILE_ALPHA));
-    let icon = RectF { x: r.x + (r.w - ICON) / 2.0, y: r.y + 12.0, w: ICON, h: ICON };
+    let (icon, label_y) = tile_content(r);
     draw_folder_preview(p, icon, apps);
     let st = TextStyle { size: 10.5, weight: 500, color: theme.text, align: Align::Center, ellipsis: true, ..TextStyle::default() };
-    p.text(name, RectF { x: r.x + 4.0, y: r.y + 12.0 + ICON + 8.0, w: r.w - 8.0, h: LABEL_H }, &st);
+    p.text(name, RectF { x: r.x + 4.0, y: label_y, w: r.w - 8.0, h: LABEL_H }, &st);
 }
 
 fn draw_add_tile(p: &mut Painter, r: RectF) {
     let theme = p.theme.clone();
     p.round_rect(r, RADIUS, faint(theme.text, TILE_ALPHA));
-    let icon = RectF { x: r.x + (r.w - ICON) / 2.0, y: r.y + 12.0, w: ICON, h: ICON };
-    p.icon(GLYPH_ADD, icon, 22.0, theme.accent);
+    let (icon, label_y) = tile_content(r);
+    p.icon(GLYPH_ADD, icon, (icon.w * 0.62).max(16.0), theme.accent);
     let st = TextStyle { size: 10.5, weight: 500, color: theme.text, align: Align::Center, ellipsis: true, ..TextStyle::default() };
-    p.text(&tr("Add app"), RectF { x: r.x + 4.0, y: r.y + 12.0 + ICON + 8.0, w: r.w - 8.0, h: LABEL_H }, &st);
+    p.text(&tr("Add app"), RectF { x: r.x + 4.0, y: label_y, w: r.w - 8.0, h: LABEL_H }, &st);
 }
 
 impl Panel for LauncherPanel {
@@ -971,6 +1064,8 @@ impl Panel for LauncherPanel {
         if self.file.is_none() {
             self.load(data_dir().join("apps.json"));
         }
+        self.columns_pref = columns_from_config(&ctx.cfg.apps.columns);
+        self.desktop_hidden = crate::window::desktop::hidden().unwrap_or(ctx.cfg.general.hide_desktop_icons);
         self.selected = 0;
         if !self.apps.is_empty() {
             crate::ui::app_icons::start(ctx.tx.clone());
@@ -1009,6 +1104,19 @@ impl Panel for LauncherPanel {
                 self.blur_search();
                 self.pending_folder = Some(self.folder_view.clone().filter(|f| self.folder_exists(f)));
                 choose(ctx.tx.clone());
+            }
+            LauncherAction::AddFolder => {
+                self.blur_search();
+                self.pending_folder = Some(self.folder_view.clone().filter(|f| self.folder_exists(f)));
+                choose_folder(ctx.tx.clone());
+            }
+            LauncherAction::ToggleDesktopIcons => {
+                let hide = !self.desktop_hidden;
+                self.desktop_hidden = hide;
+                crate::window::desktop::set_hidden(hide);
+                if let Err(e) = crate::settings::edit::save_keys("general", &[("hide_desktop_icons", &hide.to_string())]) {
+                    log::debug(&format!("saving desktop icons failed: {e}"));
+                }
             }
             LauncherAction::AllApps => {
                 self.clear_search();
@@ -1094,6 +1202,25 @@ impl Panel for LauncherPanel {
                 }
                 true
             }
+            AppEvent::Launcher(News::PickedFolder(apps)) => {
+                let folder = self
+                    .pending_folder
+                    .take()
+                    .unwrap_or_else(|| self.folder_view.clone())
+                    .filter(|f| self.folder_exists(f));
+                let added: Vec<LauncherApp> = apps
+                    .iter()
+                    .cloned()
+                    .map(|mut app| {
+                        app.folder = folder.clone();
+                        app
+                    })
+                    .collect();
+                if self.add_many(added) > 0 {
+                    crate::ui::app_icons::start(ctx.tx.clone());
+                }
+                true
+            }
             AppEvent::Launcher(News::All(list)) => {
                 self.all = list.clone();
                 self.loading = false;
@@ -1171,7 +1298,8 @@ impl Panel for LauncherPanel {
                 if count == 0 {
                     return false;
                 }
-                let cols = self.columns(self.body.w).max(1);
+                let cols = self.grid_cols.max(1);
+                let tile_h = self.grid_tile_h.max(MIN_TILE_H);
                 let cur = self.selected.min(count - 1);
                 let next = match key {
                     VK_LEFT => cur.saturating_sub(1),
@@ -1182,12 +1310,12 @@ impl Panel for LauncherPanel {
                 };
                 self.selected = next;
                 let row = next / cols;
-                let top = row as f32 * (TILE_H + GAP);
-                let view_h = if self.show_all { self.body.h - HINT_H } else { self.body.h }.max(TILE_H);
+                let top = row as f32 * (tile_h + GAP);
+                let view_h = if self.show_all { self.body.h - HINT_H } else { self.body.h }.max(tile_h);
                 if top < self.scroll {
                     self.scroll = top;
-                } else if top + TILE_H > self.scroll + view_h {
-                    self.scroll = top + TILE_H - view_h;
+                } else if top + tile_h > self.scroll + view_h {
+                    self.scroll = top + tile_h - view_h;
                 }
                 true
             }
@@ -1343,13 +1471,57 @@ mod tests {
     fn the_grid_fills_the_width_and_stays_inside_it() {
         let body = RectF { x: 0.0, y: 0.0, w: 528.0, h: 220.0 };
         let p = LauncherPanel::new();
-        let cols = p.columns(body.w);
-        assert!((3..=7).contains(&cols));
-        let w = (body.w - GAP * (cols - 1) as f32) / cols as f32;
+        let m = p.metrics(body.w, body.h, 12);
+        assert!((3..=7).contains(&m.cols));
         for i in 0..12 {
-            let r = tile_at(i, cols, w, body, 0.0);
+            let r = tile_at(i, m.cols, m.w, m.h, body, 0.0);
             assert!(r.x >= 0.0 && r.x + r.w <= body.w + 0.01);
         }
+        // Few tiles stretch like the AI tab; a full grid keeps a compact height and scrolls.
+        let few = p.metrics(body.w, body.h, 2);
+        assert_eq!(few.cols, 2);
+        assert!((few.h - body.h).abs() < 0.01);
+        let many = p.metrics(body.w, body.h, 40);
+        assert_eq!(many.cols, 7);
+        assert!(many.h < body.h);
+        // A custom column count wins.
+        let mut custom = LauncherPanel::new();
+        custom.columns_pref = Some(4);
+        assert_eq!(custom.metrics(body.w, body.h, 40).cols, 4);
+        assert_eq!(columns_from_config("auto"), None);
+        assert_eq!(columns_from_config("6"), Some(6));
+        assert_eq!(columns_from_config("99"), None);
+    }
+
+    #[test]
+    fn the_header_offers_folder_adding_and_the_desktop_switch() {
+        let area = RectF { x: 0.0, y: 0.0, w: 528.0, h: 220.0 };
+        let mut panel = LauncherPanel::new();
+        panel.apps = vec![app("Notepad", r"C:\A\notepad.exe")];
+        let mut hits = Vec::new();
+        crate::ui::painter::shot::take("launcher-apps", 528, 220, |p| panel.draw(p, area, &mut hits));
+        assert!(hits.iter().any(|h| matches!(h.action, Action::Launcher(LauncherAction::AddFolder))));
+        assert!(hits.iter().any(|h| matches!(h.action, Action::Launcher(LauncherAction::ToggleDesktopIcons))));
+        assert!(hits.iter().any(|h| matches!(h.action, Action::Launcher(LauncherAction::Open(0)))));
+    }
+
+    #[test]
+    fn adding_a_folder_keeps_only_new_apps_and_puts_them_in_the_open_folder() {
+        let file = kept::test_file("launcher-batch");
+        let mut p = LauncherPanel::new();
+        p.load(file.clone());
+        p.add(app("A", r"C:\A\a.exe"));
+        p.add(app("B", r"C:\B\b.exe"));
+        p.group(0, 1);
+        let folder = p.apps[0].folder.clone().unwrap();
+        p.folder_view = Some(folder.clone());
+        let added = p.add_many([
+            LauncherApp { name: "A".into(), target: r"C:\A\a.exe".into(), folder: Some(folder.clone()) },
+            LauncherApp { name: "C".into(), target: r"C:\C\c.exe".into(), folder: Some(folder.clone()) },
+        ]);
+        assert_eq!(added, 1);
+        assert_eq!(p.apps.iter().filter(|a| a.folder.as_deref() == Some(folder.as_str())).count(), 3);
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

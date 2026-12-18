@@ -83,7 +83,7 @@ comments and order stay.
 | `kept.rs`, `net.rs`, `log.rs`, `support.rs`, `autostart.rs` | small files in `data\`, web requests, debug output (never to disk), "this PC doesn't have that", starting with Windows |
 | `perf.rs` | opt-in counters (`PIXELPERCH_PERF=1`): redraws, text layout cache hits/misses, image scales, frames |
 
-Launcher search is fuzzy (`search/fuzzy.rs`) with keyboard navigation and virtualized tile/list drawing; `ui/app_icons.rs` keeps a bounded icon cache. Desktop icon hiding lives in `window/desktop.rs`.
+Launcher search is fuzzy (`search/fuzzy.rs`) with keyboard navigation and virtualized tile/list drawing; the grid adapts tile/icon sizes to the panel (`[apps] columns`, default `"auto"`), adds every `.lnk` in a chosen folder (`launcher::choose_folder`), and has a desktop-icons toggle in its search row. `ui/app_icons.rs` keeps a bounded icon cache. Desktop icon hiding lives in `window/desktop.rs`.
 
 Every file starts with a `//!` comment saying what it is for. Read that first.
 

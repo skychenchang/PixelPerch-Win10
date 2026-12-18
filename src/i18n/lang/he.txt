@@ -733,3 +733,6 @@ Reduce motion	צמצום תנועה
 Turn off most animations, besides Windows' animation setting	מכבה את רוב ההנפשות, בנוסף להגדרת ההנפשות של Windows
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	הוסף תיקייה
+Icons per row	סמלים בשורה
+How many app icons fit in a row; Auto follows the width	כמה סמלי אפליקציות נכנסים בשורה; אוטומטי לפי הרוחב

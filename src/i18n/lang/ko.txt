@@ -732,3 +732,6 @@ Reduce motion	동작 줄이기
 Turn off most animations, besides Windows' animation setting	Windows 애니메이션 설정과 별개로 대부분의 애니메이션을 끕니다
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	폴더 추가
+Icons per row	행당 아이콘 수
+How many app icons fit in a row; Auto follows the width	한 행에 들어가는 앱 아이콘 수입니다. 자동은 너비에 맞춥니다

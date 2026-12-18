@@ -732,3 +732,6 @@ Reduce motion	Reducir movimiento
 Turn off most animations, besides Windows' animation setting	Desactiva la mayoría de animaciones, además del ajuste de animación de Windows
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	Añadir carpeta
+Icons per row	Iconos por fila
+How many app icons fit in a row; Auto follows the width	Cuántos iconos de app caben en una fila; Automático sigue el ancho

@@ -732,3 +732,6 @@ Reduce motion	Hareketi azalt
 Turn off most animations, besides Windows' animation setting	Windows'un animasyon ayarına ek olarak çoğu animasyonu kapatır
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	Klasör ekle
+Icons per row	Satır başına simge
+How many app icons fit in a row; Auto follows the width	Bir satıra kaç uygulama simgesi sığacağı; Otomatik genişliğe uyar

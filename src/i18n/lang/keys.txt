@@ -15,6 +15,7 @@ Add a reminder, e.g. Meeting 15:30
 Add a task, e.g. Pay rent friday
 Add a time, like 6pm or tomorrow
 Add app
+Add folder
 Add your own
 Airplane mode
 All
@@ -205,12 +206,14 @@ How fast the dock moves
 How large the app icons are
 How long the pointer rests before it opens
 How long volume, caps lock… popups stay
+How many app icons fit in a row; Auto follows the width
 How quickly the island opens and closes
 How thick the dock is
 How thick the line is over maximised windows
 Icon size
 Icon zoom
 Icons grow under the pointer
+Icons per row
 Images
 In Explorer and on the desktop; arrow keys go on, Space or Esc closes
 In {} days

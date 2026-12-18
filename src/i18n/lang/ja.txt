@@ -732,3 +732,6 @@ Reduce motion	動きを減らす
 Turn off most animations, besides Windows' animation setting	Windows のアニメーション設定に加えて、ほとんどのアニメーションをオフにします
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	フォルダーを追加
+Icons per row	1 行あたりのアイコン数
+How many app icons fit in a row; Auto follows the width	1 行に収まるアプリ アイコンの数。自動は幅に合わせます

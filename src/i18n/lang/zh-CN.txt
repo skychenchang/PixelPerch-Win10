@@ -732,3 +732,6 @@ Reduce motion	减少动态效果
 Turn off most animations, besides Windows' animation setting	除 Windows 动画设置外，再关闭大部分动画
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
+Add folder	添加文件夹
+Icons per row	每行图标数量
+How many app icons fit in a row; Auto follows the width	每行显示多少个应用图标；自动会随宽度调整

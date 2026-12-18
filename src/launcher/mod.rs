@@ -4,12 +4,13 @@
 
 pub mod panel;
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::{FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+use windows::Win32::UI::Shell::{FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
 use windows::core::{HSTRING, Result, w};
 
 use crate::events::{AppEvent, EventSender};
@@ -32,6 +33,8 @@ pub struct LauncherApp {
 pub enum News {
     /// An app picked in Windows' dialog.
     Picked(LauncherApp),
+    /// Every shortcut in a folder picked in Windows' dialog.
+    PickedFolder(Vec<LauncherApp>),
     /// The apps Windows lists (name, AppUserModelID).
     All(Vec<(String, String)>),
 }
@@ -90,6 +93,60 @@ pub fn choose(tx: EventSender) {
     }
 }
 
+fn pick_folder() -> Result<String> {
+    unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        dialog.SetOptions(dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+        dialog.SetTitle(&HSTRING::from(tr("Add folder")))?;
+        dialog.Show(None)?;
+        let item = dialog.GetResult()?;
+        let p = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let s = p.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(p.0 as *const _));
+        Ok(s)
+    }
+}
+
+/// The `.lnk` files directly in `dir`, by name.
+pub fn shortcuts_in(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")))
+        .collect();
+    out.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default());
+    out
+}
+
+/// Every shortcut in `dir` that PixelPerch can start.
+pub fn folder_apps(dir: &Path) -> Vec<LauncherApp> {
+    shortcuts_in(dir).iter().filter_map(|p| app_from_path(&p.to_string_lossy())).collect()
+}
+
+/// Shows Windows' folder dialog and adds every shortcut in it (on a thread of its own).
+pub fn choose_folder(tx: EventSender) {
+    static UP: AtomicBool = AtomicBool::new(false);
+    if UP.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("choose-folder".into()).spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        if let Ok(dir) = pick_folder() {
+            let apps = folder_apps(Path::new(&dir));
+            tx.send(AppEvent::Launcher(News::PickedFolder(apps)));
+        }
+        UP.store(false, Ordering::Relaxed);
+    });
+    if let Err(e) = spawned {
+        UP.store(false, Ordering::Relaxed);
+        log::debug(&format!("folder dialog thread failed: {e}"));
+    }
+}
+
 /// Reads the apps Windows lists, on a thread of its own.
 pub fn all_apps(tx: EventSender) {
     static LOADING: AtomicBool = AtomicBool::new(false);
@@ -127,5 +184,18 @@ mod tests {
     #[test]
     fn an_installed_app_target_is_in_windows_apps_folder() {
         assert_eq!(installed_target("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"), r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App");
+    }
+
+    #[test]
+    fn only_shortcuts_in_a_folder_are_listed_by_name() {
+        let dir = std::env::temp_dir().join(format!("pixelperch-shortcuts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["b.LNK", "a.lnk", "notes.txt"] {
+            std::fs::write(dir.join(name), b"").unwrap();
+        }
+        let names: Vec<String> = shortcuts_in(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        assert_eq!(names, ["a.lnk", "b.LNK"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
