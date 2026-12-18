@@ -256,7 +256,6 @@ More accessibility settings	अधिक पहुँच-योग्यता �
 More apps	अधिक ऐप्स
 More display settings	अधिक डिस्प्ले सेटिंग्स
 More files	अधिक फ़ाइलें
-Mostly clear	अधिकतर साफ़
 Mouse	माउस
 Move	ले जाएँ
 Multitasking	मल्टीटास्किंग

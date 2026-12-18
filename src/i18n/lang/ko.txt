@@ -256,7 +256,6 @@ More accessibility settings	추가 접근성 설정
 More apps	앱 더 보기
 More display settings	추가 디스플레이 설정
 More files	파일 더 보기
-Mostly clear	대체로 맑음
 Mouse	마우스
 Move	이동
 Multitasking	멀티태스킹

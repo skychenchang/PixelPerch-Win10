@@ -256,7 +256,6 @@ More accessibility settings	その他のアクセシビリティ設定
 More apps	その他のアプリ
 More display settings	その他のディスプレイ設定
 More files	その他のファイル
-Mostly clear	おおむね晴れ
 Mouse	マウス
 Move	移動
 Multitasking	マルチタスク

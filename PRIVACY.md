@@ -35,7 +35,7 @@ can leave them out. Pictures and settings are ordinary files in both.
 
 | Service | When | What it gets |
 |---|---|---|
-| [Open-Meteo](https://open-meteo.com) | in the Widgets tab, once you typed a place | that place |
+| [China Meteorological Administration](https://www.nmc.cn) | in the Widgets tab, once you typed a place | that place |
 | [Wallhaven](https://wallhaven.cc), [Picsum](https://picsum.photos), [Bing](https://www.bing.com) | in the Wallpapers tab, and once a day with "Daily" on | the section you look at |
 | [LRCLIB](https://lrclib.net) | while music plays, with "Synced lyrics" on (off at first) | the song's title and artist |
 | Your calendar's service (Google Calendar, Outlook, Todoist) | every half hour, once you pasted a calendar's link in Settings | a request for that calendar, by its link |

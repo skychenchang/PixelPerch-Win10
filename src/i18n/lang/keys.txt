@@ -284,7 +284,6 @@ More accessibility settings
 More apps
 More display settings
 More files
-Mostly clear
 Mouse
 Move
 Multitasking

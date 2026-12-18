@@ -1,5 +1,5 @@
-//! Weather from Open-Meteo (free, no account). Asked only once the user has
-//! typed a place; the place's name and position are all that is sent.
+//! Weather from China's National Meteorological Center (nmc.cn). Asked only
+//! once the user has typed a place; the place's name is all that is sent.
 
 use serde_json::Value;
 
@@ -43,22 +43,43 @@ pub enum Trouble {
     Offline,
 }
 
-/// A WMO weather code's picture and words (in English: `tr` where shown).
-pub fn describe(code: i64) -> (Sky, &'static str) {
-    match code {
-        0 => (Sky::Clear, k!("Clear sky")),
-        1 => (Sky::Clear, k!("Mostly clear")),
-        2 => (Sky::Partly, k!("Partly cloudy")),
-        3 => (Sky::Cloudy, k!("Cloudy")),
-        45 | 48 => (Sky::Fog, k!("Fog")),
-        51..=57 => (Sky::Rain, k!("Drizzle")),
-        61 | 63 | 66 => (Sky::Rain, k!("Rain")),
-        65 | 67 => (Sky::Rain, k!("Heavy rain")),
-        80..=82 => (Sky::Rain, k!("Showers")),
-        71..=77 | 85 | 86 => (Sky::Snow, k!("Snow")),
-        95..=99 => (Sky::Storm, k!("Thunderstorm")),
-        _ => (Sky::Cloudy, k!("Cloudy")),
+/// A Chinese weather description's picture and words (in English: `tr` where shown).
+pub fn describe(info: &str) -> (Sky, &'static str) {
+    let s = info.trim();
+    if s.is_empty() || s == "-" || s == "9999" {
+        return (Sky::Cloudy, k!("Cloudy"));
     }
+    if s.contains('雷') || s.contains('雹') {
+        return (Sky::Storm, k!("Thunderstorm"));
+    }
+    if s.contains('雪') || s.contains('霰') || s.contains("冰粒") {
+        return (Sky::Snow, k!("Snow"));
+    }
+    if s.contains("暴雨") || s.contains("大雨") {
+        return (Sky::Rain, k!("Heavy rain"));
+    }
+    if s.contains("阵雨") {
+        return (Sky::Rain, k!("Showers"));
+    }
+    if s.contains("毛毛雨") || s.contains("细雨") {
+        return (Sky::Rain, k!("Drizzle"));
+    }
+    if s.contains('雨') {
+        return (Sky::Rain, k!("Rain"));
+    }
+    if s.contains('雾') || s.contains('霾') || s.contains("沙尘") || s.contains("浮尘") || s.contains("扬沙") {
+        return (Sky::Fog, k!("Fog"));
+    }
+    if s.contains('阴') {
+        return (Sky::Cloudy, k!("Cloudy"));
+    }
+    if s.contains("多云") {
+        return (Sky::Partly, k!("Partly cloudy"));
+    }
+    if s.contains('晴') {
+        return (Sky::Clear, k!("Clear sky"));
+    }
+    (Sky::Cloudy, k!("Cloudy"))
 }
 
 /// "12°", in the user's unit.
@@ -88,16 +109,37 @@ pub fn fahrenheit(unit: TempUnit, country: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Place {
-    name: String,
-    country: String,
-    at: (f64, f64),
+    code: String,
+    city: String,
 }
 
-/// The best match.
-fn parse_place(v: &Value) -> Option<Place> {
-    let hit = v.get("results")?.get(0)?;
-    let text = |key| hit.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-    Some(Place { name: hit.get("name")?.as_str()?.to_string(), country: text("country_code"), at: (hit.get("latitude")?.as_f64()?, hit.get("longitude")?.as_f64()?) })
+/// A search answer: `"code|city|province|/url|lon|lat"` rows.
+fn parse_search(v: &Value) -> Vec<Place> {
+    let Some(rows) = v.get("data").and_then(Value::as_array) else { return Vec::new() };
+    rows.iter()
+        .filter_map(|row| {
+            let mut parts = row.as_str()?.split('|');
+            let code = parts.next()?.trim();
+            let city = parts.next()?.trim();
+            (!code.is_empty() && !city.is_empty()).then(|| Place { code: code.to_string(), city: city.to_string() })
+        })
+        .collect()
+}
+
+/// The city station: prefer the city proper ("长沙市" for "长沙").
+fn choose_place(asked: &str, places: &[Place]) -> Option<Place> {
+    let q = asked.trim();
+    if q.is_empty() {
+        return None;
+    }
+    let city_proper = format!("{q}市");
+    places
+        .iter()
+        .find(|p| p.city == city_proper)
+        .or_else(|| places.iter().find(|p| p.city == q))
+        .or_else(|| places.iter().find(|p| p.city.ends_with('市')))
+        .or_else(|| places.first())
+        .cloned()
 }
 
 /// "2026-12-07"
@@ -107,40 +149,102 @@ fn parse_day(s: &str) -> Option<Day> {
     ((1..=12).contains(&day.month) && (1..=31).contains(&day.day)).then_some(day)
 }
 
+/// A number from NMC's JSON, which mixes numbers and strings; 9999 is "no value".
+fn number(v: Option<&Value>) -> Option<f32> {
+    let n = match v? {
+        Value::Number(n) => n.as_f64()? as f32,
+        Value::String(s) => s.trim().parse::<f32>().ok()?,
+        _ => return None,
+    };
+    (n != 9999.0).then_some(n)
+}
+
+fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+    v.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn part(d: &Value, name: &str) -> Option<(Sky, f32)> {
+    let weather = d.get(name)?.get("weather")?;
+    let temp = number(weather.get("temperature"))?;
+    Some((describe(text(weather, "info")).0, temp))
+}
+
+fn parse_day_ahead(d: &Value) -> Option<DayAhead> {
+    let day = parse_day(text(d, "date"))?;
+    let day_part = part(d, "day");
+    let night_part = part(d, "night");
+    let sky = day_part.or(night_part)?.0;
+    let high = day_part.map(|p| p.1).or(night_part.map(|p| p.1))?;
+    let low = night_part.map(|p| p.1).unwrap_or(high);
+    let (high, low) = if low > high { (low, high) } else { (high, low) };
+    Some(DayAhead { day, sky, high, low })
+}
+
+/// "2026-12-18 07:14" → minutes after midnight.
+fn clock_minutes(s: &str) -> Option<u32> {
+    let mut it = s.split_whitespace().last()?.split(':');
+    let h: u32 = it.next()?.parse().ok()?;
+    let m: u32 = it.next()?.parse().ok()?;
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+fn is_daytime(real: &Value) -> bool {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let now = t.wHour as u32 * 60 + t.wMinute as u32;
+    let sun = real.get("sunriseSunset");
+    let at = |key: &str| sun.and_then(|s| s.get(key)).and_then(Value::as_str).and_then(clock_minutes);
+    match (at("sunrise"), at("sunset")) {
+        (Some(rise), Some(set)) if rise < set => (rise..set).contains(&now),
+        _ => (6 * 60..18 * 60).contains(&now),
+    }
+}
+
 fn parse_report(place: Place, v: &Value) -> Option<Report> {
-    let now = v.get("current")?;
-    let num = |v: &Value, key: &str| v.get(key)?.as_f64().map(|n| n as f32);
-    let (sky, words) = describe(now.get("weather_code")?.as_i64()?);
-    let daily = v.get("daily")?;
-    let col = |key: &str| daily.get(key).and_then(Value::as_array);
-    let (dates, codes) = (col("time")?, col("weather_code")?);
-    let (highs, lows) = (col("temperature_2m_max")?, col("temperature_2m_min")?);
-    let days = (0..dates.len())
-        .filter_map(|i| {
-            Some(DayAhead {
-                day: parse_day(dates[i].as_str()?)?,
-                sky: describe(codes.get(i)?.as_i64()?).0,
-                high: highs.get(i)?.as_f64()? as f32,
-                low: lows.get(i)?.as_f64()? as f32,
-            })
+    let data = v.get("data")?;
+    let real = data.get("real")?;
+    let station = real.get("station");
+    let city = station.and_then(|s| s.get("city")).and_then(Value::as_str).unwrap_or(&place.city).to_string();
+    let weather = real.get("weather")?;
+    let now = number(weather.get("temperature"))?;
+    let feels = number(weather.get("feelst")).unwrap_or(now);
+    let predict = data.get("predict")?;
+    let detail = predict.get("detail")?.as_array()?;
+    let days: Vec<DayAhead> = detail.iter().filter_map(parse_day_ahead).take(DAYS + 1).collect();
+    let is_day = is_daytime(real);
+    // The current condition is often missing; today's day or night words stand in.
+    let info = weather
+        .get("info")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "-" && *s != "9999")
+        .map(str::to_string)
+        .or_else(|| {
+            let today = detail.first()?;
+            let first = if is_day { "day" } else { "night" };
+            let second = if is_day { "night" } else { "day" };
+            let words = |part: &str| {
+                today
+                    .get(part)?
+                    .get("weather")?
+                    .get("info")?
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && *s != "-" && *s != "9999")
+                    .map(str::to_string)
+            };
+            words(first).or_else(|| words(second))
         })
-        .collect();
-    let is_day = now.get("is_day").and_then(Value::as_i64) != Some(0);
-    Some(Report { place: place.name, country: place.country, now: num(now, "temperature_2m")?, feels: num(now, "apparent_temperature")?, sky, words, is_day, days })
+        .unwrap_or_default();
+    let (sky, words) = describe(&info);
+    Some(Report { place: city, country: "CN".into(), now, feels, sky, words, is_day, days })
 }
 
 fn look_up(asked: &str) -> windows::core::Result<Result<Report, Trouble>> {
     let net = Net::new()?;
-    let find = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json", url_encode(asked));
+    let find = format!("https://www.nmc.cn/essearch/api/autocomplete?q={}", url_encode(asked.trim()));
     let Some(found) = net.json(&find)? else { return Ok(Err(Trouble::Offline)) };
-    let Some(place) = parse_place(&found) else { return Ok(Err(Trouble::NoSuchPlace)) };
-    let (lat, lon) = place.at;
-    let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat:.2}&longitude={lon:.2}\
-         &current=temperature_2m,apparent_temperature,weather_code,is_day\
-         &daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days={}",
-        DAYS + 1
-    );
+    let Some(place) = choose_place(asked, &parse_search(&found)) else { return Ok(Err(Trouble::NoSuchPlace)) };
+    let url = format!("https://www.nmc.cn/rest/weather?stationid={}", url_encode(&place.code));
     Ok(net.json(&url)?.and_then(|v| parse_report(place, &v)).ok_or(Trouble::Offline))
 }
 
@@ -159,11 +263,17 @@ pub fn fetch(place: String, tx: EventSender) {
 mod tests {
     use super::*;
 
-    const ANSWER: &str = r#"{"current":{"time":"2026-12-06T21:00","temperature_2m":9.0,"apparent_temperature":7.1,"weather_code":3,"is_day":0},
-        "daily":{"time":["2026-12-06","2026-12-07"],"weather_code":[3,61],"temperature_2m_max":[9.4,8.9],"temperature_2m_min":[8.7,-7.4]}}"#;
+    const ANSWER: &str = r#"{"msg":"success","code":0,"data":{
+        "real":{"station":{"code":"zOenJ","province":"湖南省","city":"长沙市","url":"/publish/forecast/AHN/changshashi.html"},
+            "weather":{"temperature":2.6,"feelst":-1.7,"info":"-","img":"9999"},
+            "sunriseSunset":{"sunrise":"2026-12-18 07:14","sunset":"2026-12-18 17:35"}},
+        "predict":{"detail":[
+            {"date":"2026-12-18","day":{"weather":{"info":"小雨","temperature":"4"}},"night":{"weather":{"info":"雨夹雪","temperature":"0"}}},
+            {"date":"2026-12-19","day":{"weather":{"info":"小雪","temperature":"1"}},"night":{"weather":{"info":"多云","temperature":"-3"}}}
+        ]}}}"#;
 
-    fn london() -> Place {
-        Place { name: "London".into(), country: "GB".into(), at: (51.5, -0.12) }
+    fn changsha() -> Place {
+        Place { code: "zOenJ".into(), city: "长沙市".into() }
     }
 
     #[test]
@@ -175,18 +285,46 @@ mod tests {
 
     #[test]
     fn reads_the_services_answer() {
-        let r = parse_report(london(), &serde_json::from_str(ANSWER).unwrap()).unwrap();
-        assert_eq!((r.place.as_str(), r.country.as_str()), ("London", "GB"));
-        assert_eq!((r.now, r.feels, r.words, r.is_day), (9.0, 7.1, "Cloudy", false));
-        assert_eq!(r.days[1], DayAhead { day: Day { year: 2026, month: 12, day: 7 }, sky: Sky::Rain, high: 8.9, low: -7.4 });
+        let r = parse_report(changsha(), &serde_json::from_str(ANSWER).unwrap()).unwrap();
+        assert_eq!((r.place.as_str(), r.country.as_str()), ("长沙市", "CN"));
+        assert_eq!((r.now, r.feels), (2.6, -1.7));
+        assert_eq!(r.days[1], DayAhead { day: Day { year: 2026, month: 12, day: 19 }, sky: Sky::Snow, high: 1.0, low: -3.0 });
+    }
+
+    #[test]
+    fn search_prefers_the_city_station() {
+        let found = serde_json::json!({ "code": 0, "data": [
+            "sgkrL|长沙|湖南省|/AHN/changsha.html|113.19|28.21",
+            "zOenJ|长沙市|湖南省|/AHN/changshashi.html|112.96|28.26",
+            "Wqsps|北京|北京市|/ABJ/beijing.html|116.46|39.8"
+        ] });
+        let places = parse_search(&found);
+        assert_eq!(choose_place("长沙", &places), Some(Place { code: "zOenJ".into(), city: "长沙市".into() }));
+        assert_eq!(choose_place("changsha", &places), Some(Place { code: "zOenJ".into(), city: "长沙市".into() }));
+        assert_eq!(choose_place("北京", &places), Some(Place { code: "Wqsps".into(), city: "北京".into() }));
+        assert_eq!(choose_place("没有这个地方", &[]), None);
+        assert_eq!(choose_place("", &places), None);
+        assert!(parse_search(&serde_json::json!({ "data": null })).is_empty());
     }
 
     #[test]
     fn an_answer_without_a_place_or_weather_is_no_answer() {
-        assert_eq!(parse_place(&serde_json::json!({ "generationtime_ms": 0.1 })), None);
-        assert_eq!(parse_report(london(), &serde_json::json!({ "error": true })), None);
-        let hit = serde_json::json!({ "results": [{ "name": "London", "country_code": "GB", "latitude": 51.5, "longitude": -0.12 }] });
-        assert_eq!(parse_place(&hit), Some(london()));
+        assert_eq!(parse_report(changsha(), &serde_json::json!({ "data": "" })), None);
+        assert_eq!(parse_report(changsha(), &serde_json::json!({ "data": { "real": {} } })), None);
+    }
+
+    #[test]
+    fn chinese_descriptions_map_to_pictures() {
+        assert_eq!(describe("晴"), (Sky::Clear, "Clear sky"));
+        assert_eq!(describe("多云"), (Sky::Partly, "Partly cloudy"));
+        assert_eq!(describe("阴"), (Sky::Cloudy, "Cloudy"));
+        assert_eq!(describe("小雨"), (Sky::Rain, "Rain"));
+        assert_eq!(describe("大雨"), (Sky::Rain, "Heavy rain"));
+        assert_eq!(describe("阵雨"), (Sky::Rain, "Showers"));
+        assert_eq!(describe("雨夹雪"), (Sky::Snow, "Snow"));
+        assert_eq!(describe("雷阵雨"), (Sky::Storm, "Thunderstorm"));
+        assert_eq!(describe("雾"), (Sky::Fog, "Fog"));
+        assert_eq!(describe("-"), (Sky::Cloudy, "Cloudy"));
     }
 
     #[test]
@@ -197,12 +335,6 @@ mod tests {
         assert_eq!(degrees(37.0, true), "99°");
     }
 
-    #[test]
-    fn unknown_codes_still_have_a_picture() {
-        assert_eq!(describe(95).0, Sky::Storm);
-        assert_eq!(describe(1234).0, Sky::Cloudy);
-    }
-
     /// Network check, run by hand: `cargo test weather_for_a_big_city -- --ignored`.
     #[test]
     #[ignore]
@@ -210,8 +342,8 @@ mod tests {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
-        let r = look_up("London").unwrap().unwrap();
-        assert_eq!((r.place.as_str(), r.country.as_str(), r.days.len()), ("London", "GB", DAYS + 1));
+        let r = look_up("长沙").unwrap().unwrap();
+        assert_eq!((r.place.as_str(), r.country.as_str(), r.days.len()), ("长沙市", "CN", DAYS + 1));
         assert_eq!(look_up("Qqzzxxyyvv").unwrap(), Err(Trouble::NoSuchPlace));
     }
 }

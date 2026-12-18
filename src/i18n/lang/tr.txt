@@ -270,7 +270,6 @@ More accessibility settings	Diğer erişilebilirlik ayarları
 More apps	Diğer uygulamalar
 More display settings	Diğer ekran ayarları
 More files	Diğer dosyalar
-Mostly clear	Çoğunlukla açık
 Mouse	Fare
 Move	Taşı
 Multitasking	Çoklu görev

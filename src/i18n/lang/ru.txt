@@ -256,7 +256,6 @@ More accessibility settings	Другие специальные возможно
 More apps	Другие приложения
 More display settings	Другие параметры дисплея
 More files	Другие файлы
-Mostly clear	Преимущественно ясно
 Mouse	Мышь
 Move	Переместить
 Multitasking	Многозадачность

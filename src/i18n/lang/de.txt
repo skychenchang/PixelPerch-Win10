@@ -256,7 +256,6 @@ More accessibility settings	Weitere Einstellungen für Barrierefreiheit
 More apps	Weitere Apps
 More display settings	Weitere Anzeigeeinstellungen
 More files	Weitere Dateien
-Mostly clear	Überwiegend klar
 Mouse	Maus
 Move	Verschieben
 Multitasking	Multitasking

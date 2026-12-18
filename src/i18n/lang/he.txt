@@ -289,7 +289,6 @@ More accessibility settings	הגדרות נגישות נוספות
 More apps	יישומים נוספים
 More display settings	הגדרות תצוגה נוספות
 More files	קבצים נוספים
-Mostly clear	בהיר ברובו
 Mouse	עכבר
 Move	העבר
 Multitasking	ריבוי משימות

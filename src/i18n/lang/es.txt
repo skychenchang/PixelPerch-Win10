@@ -256,7 +256,6 @@ More accessibility settings	Más configuración de accesibilidad
 More apps	Más aplicaciones
 More display settings	Más configuración de pantalla
 More files	Más archivos
-Mostly clear	Mayormente despejado
 Mouse	Mouse
 Move	Mover
 Multitasking	Multitarea

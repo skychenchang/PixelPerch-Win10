@@ -256,7 +256,6 @@ More accessibility settings	更多辅助功能设置
 More apps	更多应用
 More display settings	更多显示设置
 More files	更多文件
-Mostly clear	大部晴朗
 Mouse	鼠标
 Move	移动
 Multitasking	多任务处理

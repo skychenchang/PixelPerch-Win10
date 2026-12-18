@@ -256,7 +256,6 @@ More accessibility settings	Plus de paramètres d'accessibilité
 More apps	Plus d'applications
 More display settings	Plus de paramètres d'affichage
 More files	Plus de fichiers
-Mostly clear	Plutôt dégagé
 Mouse	Souris
 Move	Déplacer
 Multitasking	Multitâche

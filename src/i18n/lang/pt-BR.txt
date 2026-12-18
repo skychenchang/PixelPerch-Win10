@@ -256,7 +256,6 @@ More accessibility settings	Mais configurações de acessibilidade
 More apps	Mais aplicativos
 More display settings	Mais configurações de tela
 More files	Mais arquivos
-Mostly clear	Céu quase limpo
 Mouse	Mouse
 Move	Mover
 Multitasking	Multitarefa

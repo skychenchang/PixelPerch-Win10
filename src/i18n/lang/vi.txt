@@ -258,7 +258,6 @@ More accessibility settings	Thêm cài đặt hỗ trợ tiếp cận
 More apps	Thêm ứng dụng
 More display settings	Thêm cài đặt hiển thị
 More files	Thêm tệp
-Mostly clear	Phần lớn trời quang
 Mouse	Chuột
 Move	Di chuyển
 Multitasking	Đa nhiệm
