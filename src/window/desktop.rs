@@ -11,13 +11,14 @@ fn non_null(h: HWND) -> Option<HWND> {
 /// Explorer's desktop list view, under Progman or a WorkerW (wallpaper slideshow).
 fn list_view() -> Option<HWND> {
     unsafe {
-        let progman = non_null(FindWindowW(w!("Progman"), None).ok()?)?;
-        let mut def = non_null(FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), None).ok()?);
+        let progman = FindWindowW(w!("Progman"), None).ok().and_then(non_null);
+        let mut def = progman
+            .and_then(|p| FindWindowExW(Some(p), None, w!("SHELLDLL_DefView"), None).ok())
+            .and_then(non_null);
         if def.is_none() {
             let mut after: Option<HWND> = None;
             loop {
-                let Ok(worker) = FindWindowExW(None, after, w!("WorkerW"), None) else { break };
-                let Some(worker) = non_null(worker) else { break };
+                let Some(worker) = FindWindowExW(None, after, w!("WorkerW"), None).ok().and_then(non_null) else { break };
                 if let Ok(found) = FindWindowExW(Some(worker), None, w!("SHELLDLL_DefView"), None)
                     && let Some(found) = non_null(found)
                 {
