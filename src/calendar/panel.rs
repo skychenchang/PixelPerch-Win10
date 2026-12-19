@@ -177,9 +177,10 @@ impl CalendarPanel {
         p.text(&d.text("dddd"), RectF { h: 20.0, ..side }, &line(14.5, 600, theme.accent));
         let lunar = if self.lunar { lunar::describe(d.year, d.month, d.day) } else { String::new() };
         let when = format!("{}  ·  {}", distance(d, today), trf("W{}", &[&d.week()]));
-        let when = if lunar.is_empty() { when } else { format!("{when}  ·  {lunar}") };
         p.text(&when, RectF { y: r.y + 19.0, h: 17.0, ..side }, &line(12.0, 400, theme.subtext));
-        p.text(&clock_text().0, RectF { y: r.y + 35.0, h: 19.0, ..side }, &line(13.5, 600, theme.text));
+        let clock = clock_text().0;
+        let clock = if lunar.is_empty() { clock } else { format!("{clock}  ·  {lunar}") };
+        p.text(&clock, RectF { y: r.y + 35.0, h: 19.0, ..side }, &line(13.5, 600, theme.text));
     }
 
     fn draw_reminders(&mut self, p: &mut Painter, r: RectF, hits: &mut Vec<HitRegion>) {
