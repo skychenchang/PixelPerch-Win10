@@ -13,6 +13,7 @@ use crate::kept;
 use crate::layout::RectF;
 use crate::log;
 use crate::panels::{Ctx, Panel, PanelId};
+use crate::search::usage::{Usage, key_for_launcher};
 use crate::ui::field::Field;
 use crate::ui::hit::{Action, HitRegion};
 use crate::ui::painter::{Align, Painter, TextStyle};
@@ -146,6 +147,8 @@ pub struct LauncherPanel {
     grid_cols: usize,
     grid_tile_h: f32,
     desktop_hidden: bool,
+    /// What the user starts often, to rank search matches higher.
+    usage: Usage,
 }
 
 #[derive(Clone, Copy)]
@@ -217,6 +220,7 @@ impl Default for LauncherPanel {
             grid_cols: AUTO_MAX_COLS,
             grid_tile_h: MIN_TILE_H,
             desktop_hidden: false,
+            usage: Usage::default(),
         }
     }
 }
@@ -447,7 +451,12 @@ impl LauncherPanel {
             .apps
             .iter()
             .enumerate()
-            .filter_map(|(i, a)| crate::search::score(&a.name, q).map(|s| (s, i)))
+            .filter_map(|(i, a)| {
+                crate::search::score(&a.name, q).map(|s| {
+                    let lift = self.usage.lift_key(&key_for_launcher(&a.target));
+                    (if s == 0 { 0 } else { s.saturating_sub(lift).max(1) }, i)
+                })
+            })
             .collect();
         rows.sort_by_key(|(s, i)| (*s, *i));
         rows.into_iter().map(|(_, i)| TileRef::App(i)).collect()
@@ -465,7 +474,10 @@ impl LauncherPanel {
                 if q.is_empty() {
                     Some((0, i))
                 } else {
-                    crate::search::score(&a.name, &q).map(|s| (s, i))
+                    crate::search::score(&a.name, &q).map(|s| {
+                        let lift = self.usage.lift_key(&key_for_launcher(&a.target));
+                        (if s == 0 { 0 } else { s.saturating_sub(lift).max(1) }, i)
+                    })
                 }
             })
             .collect();
@@ -480,11 +492,14 @@ impl LauncherPanel {
             .all
             .iter()
             .enumerate()
-            .filter_map(|(i, (name, _))| {
+            .filter_map(|(i, (name, id))| {
                 if q.is_empty() {
                     Some((0, i))
                 } else {
-                    crate::search::score(name, &q).map(|s| (s, i))
+                    crate::search::score(name, &q).map(|s| {
+                        let lift = self.usage.lift_key(&key_for_launcher(&installed_target(id)));
+                        (if s == 0 { 0 } else { s.saturating_sub(lift).max(1) }, i)
+                    })
                 }
             })
             .collect();
@@ -657,12 +672,12 @@ impl LauncherPanel {
     }
 
     fn open(&mut self, i: usize, ctx: &mut Ctx) {
-        if let Some(app) = self.apps.get(i) {
-            if launch(&app.target) {
-                ctx.tx.send(AppEvent::CloseIsland);
-            } else {
-                log::debug("launcher: the app did not start");
-            }
+        let Some(target) = self.apps.get(i).map(|a| a.target.clone()) else { return };
+        if launch(&target) {
+            self.usage.bump_key(&key_for_launcher(&target));
+            ctx.tx.send(AppEvent::CloseIsland);
+        } else {
+            log::debug("launcher: the app did not start");
         }
     }
 
@@ -1105,6 +1120,9 @@ impl Panel for LauncherPanel {
     fn on_open(&mut self, ctx: &mut Ctx) {
         if self.file.is_none() {
             self.load(data_dir().join("apps.json"));
+        }
+        if !self.usage.is_loaded() {
+            self.usage = Usage::load(data_dir().join("search-usage.json"));
         }
         self.columns_pref = columns_from_config(&ctx.cfg.apps.columns);
         self.desktop_hidden = crate::window::desktop::hidden().unwrap_or(ctx.cfg.general.hide_desktop_icons);

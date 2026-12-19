@@ -331,6 +331,8 @@ pub(super) struct OpenFlyout {
     pub anchor: RectI,
     /// A windows flyout's windows, one per row.
     pub rows: Vec<isize>,
+    /// A folder stack flyout's items, one per row.
+    pub stack: Vec<super::stacks::StackItem>,
     /// A menu's lines.
     pub items: Vec<MenuItem>,
     pub menu_width: f32,
@@ -344,7 +346,7 @@ pub(super) struct OpenFlyout {
 impl OpenFlyout {
     /// The "^" flyout with `tray`'s icons.
     pub fn tray(flyout: Flyout, bar: usize, anchor: RectI, tray: Vec<Icon>) -> OpenFlyout {
-        OpenFlyout { flyout, bar, anchor, rows: Vec::new(), items: Vec::new(), menu_width: flyout::MENU_W, hover: None, tracking: false, tray }
+        OpenFlyout { flyout, bar, anchor, rows: Vec::new(), stack: Vec::new(), items: Vec::new(), menu_width: flyout::MENU_W, hover: None, tracking: false, tray }
     }
 
     fn is_menu(&self) -> bool {
@@ -366,6 +368,11 @@ impl OpenFlyout {
             let kinds: Vec<MenuRowKind> = self.items.iter().map(|it| it.kind).collect();
             let (rows, _) = flyout::menu_layout(&kinds, self.menu_width);
             let i = flyout::menu_hit_kinds(&rows, &kinds, x, y)?;
+            return Some((RowHit::Open(i), rows[i]));
+        }
+        if !self.stack.is_empty() {
+            let rows = flyout::row_rects(self.stack.len(), flyout::LIST_W);
+            let i = rows.iter().position(|r| r.contains(x, y))?;
             return Some((RowHit::Open(i), rows[i]));
         }
         let rows = flyout::row_rects(self.rows.len(), flyout::LIST_W);
@@ -541,6 +548,13 @@ impl Host {
     /// windows flyout).
     pub(super) fn click_task(&mut self, i: usize, g: usize, anchor: Option<RectI>) {
         let Some(group) = self.bar_groups(i).get(g).cloned() else { return };
+        // A pinned folder opens its stack: what is inside, ready to open.
+        if let Some(dir) = self.pin_entry(&group).as_deref().and_then(super::stacks::stack_dir)
+            && let Some(a) = anchor
+        {
+            self.toggle_stack_flyout(i, &dir, a);
+            return;
+        }
         match click_action(&group, self.tasks.active(), winwatch::is_minimised) {
             TaskClick::Launch => self.launch_group(&group),
             TaskClick::Activate(h) => winwatch::activate(h),
@@ -726,7 +740,7 @@ impl Host {
         let (_, size) = flyout::menu_layout(&kinds, width);
         match Flyout::open(&self.dev, &self.theme, kind, anchor, &self.bars[i].monitor, self.side, size) {
             Ok(f) => {
-                let open = OpenFlyout { flyout: f, bar: i, anchor, rows: Vec::new(), items, menu_width: width, hover: None, tracking: false, tray: Vec::new() };
+                let open = OpenFlyout { flyout: f, bar: i, anchor, rows: Vec::new(), stack: Vec::new(), items, menu_width: width, hover: None, tracking: false, tray: Vec::new() };
                 self.draw_menu(&open);
                 open.flyout.show();
                 self.replace_flyout(open);
@@ -875,6 +889,16 @@ impl Host {
             log::debug(&format!("taskbar: {e}"));
             return;
         }
+        if !self.cfg.profiles.is_empty() {
+            let name = if self.cfg.profile.trim().is_empty() { self.cfg.profiles[0].name.clone() } else { self.cfg.profile.clone() };
+            let idx = self.cfg.profiles.iter().position(|p| p.name.eq_ignore_ascii_case(&name)).or(if self.cfg.profiles.is_empty() { None } else { Some(0) });
+            if let Some(idx) = idx {
+                self.cfg.profiles[idx].pinned = list.clone();
+            }
+            if let Err(e) = save_key("taskbar", "profiles", &pins::profiles_toml(&self.cfg.profiles)) {
+                log::debug(&format!("taskbar: {e}"));
+            }
+        }
         self.cfg.pinned = Some(list);
         self.load_pins();
         self.redraw_all();
@@ -912,7 +936,7 @@ impl Host {
         let kind = FlyoutKind::Windows(key.to_string());
         match Flyout::open(&self.dev, &self.theme, kind, anchor, &self.bars[i].monitor, self.side, size) {
             Ok(f) => {
-                let open = OpenFlyout { flyout: f, bar: i, anchor, rows, items: Vec::new(), menu_width: flyout::MENU_W, hover: None, tracking: false, tray: Vec::new() };
+                let open = OpenFlyout { flyout: f, bar: i, anchor, rows, stack: Vec::new(), items: Vec::new(), menu_width: flyout::MENU_W, hover: None, tracking: false, tray: Vec::new() };
                 self.draw_windows_flyout(&open);
                 open.flyout.show();
                 self.replace_flyout(open);
@@ -944,6 +968,57 @@ impl Host {
         });
         if let Err(e) = res {
             log::debug(&format!("taskbar flyout draw failed: {e}"));
+        }
+    }
+
+    /// A click on a pinned folder: opens its stack, or closes it when open.
+    fn toggle_stack_flyout(&mut self, i: usize, dir: &str, anchor: RectI) {
+        let kind = FlyoutKind::Stack(dir.to_string());
+        if let Some(f) = self.flyout.as_ref().filter(|f| f.flyout.kind == kind) {
+            let same = f.bar == i;
+            self.close_flyout();
+            if same {
+                return;
+            }
+        }
+        let last = self.last_close.as_ref().filter(|(_, b, _)| *b == i).map(|(k, _, t)| (k, *t));
+        if flyout::should_reopen(last, &kind, now_ms()) {
+            self.show_stack_flyout(i, dir, anchor);
+        }
+    }
+
+    fn show_stack_flyout(&mut self, i: usize, dir: &str, anchor: RectI) {
+        let items = super::stacks::list(std::path::Path::new(dir), 24);
+        if items.is_empty() {
+            self.close_flyout();
+            super::pins::launch(dir);
+            return;
+        }
+        let size = (flyout::LIST_W, flyout::list_height(items.len()));
+        let kind = FlyoutKind::Stack(dir.to_string());
+        match Flyout::open(&self.dev, &self.theme, kind, anchor, &self.bars[i].monitor, self.side, size) {
+            Ok(f) => {
+                let open = OpenFlyout { flyout: f, bar: i, anchor, rows: Vec::new(), stack: items, items: Vec::new(), menu_width: flyout::MENU_W, hover: None, tracking: false, tray: Vec::new() };
+                self.draw_stack_flyout(&open);
+                open.flyout.show();
+                self.replace_flyout(open);
+            }
+            Err(e) => log::debug(&format!("taskbar stack flyout failed: {e}")),
+        }
+    }
+
+    fn draw_stack_flyout(&self, f: &OpenFlyout) {
+        let rows = flyout::row_rects(f.stack.len(), flyout::LIST_W);
+        let theme = &self.theme;
+        let res = f.flyout.draw(&self.dev, &self.text, theme, |p| {
+            for (r, item) in rows.iter().zip(&f.stack) {
+                let st = TextStyle { size: ROW_TEXT, weight: 400, color: theme.text, align: Align::Left, ..TextStyle::default() };
+                let text = RectF { x: r.x + ROW_INDENT, w: r.w - ROW_INDENT - 8.0, ..*r };
+                p.text(&item.name, text, &st);
+            }
+        });
+        if let Err(e) = res {
+            log::debug(&format!("taskbar stack flyout draw failed: {e}"));
         }
     }
 
@@ -1084,6 +1159,17 @@ impl Host {
                         let bar = f.bar;
                         self.close_flyout();
                         self.run_menu(bar, cmd);
+                    }
+                    return Some(LRESULT(0));
+                }
+                if !f.stack.is_empty() {
+                    let item = match hit {
+                        Some(RowHit::Open(r)) => f.stack.get(r).cloned(),
+                        _ => None,
+                    };
+                    self.close_flyout();
+                    if let Some(item) = item {
+                        super::stacks::open_item(&item);
                     }
                     return Some(LRESULT(0));
                 }

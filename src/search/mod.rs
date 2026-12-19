@@ -7,13 +7,48 @@ pub mod fuzzy;
 pub mod index;
 pub mod pages;
 pub mod panel;
+pub mod pinyin;
 pub mod recent;
 pub mod shell;
+pub mod usage;
 
 use std::collections::HashMap;
 
 use crate::i18n::{Lang, tr, trf};
 use pages::PAGES;
+use usage::Usage;
+
+/// What kind of results to show (Ctrl+1..4, or the chips in the field).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Category {
+    #[default]
+    All,
+    Apps,
+    Settings,
+    Files,
+}
+
+impl Category {
+    pub const ALL: [Category; 4] = [Category::All, Category::Apps, Category::Settings, Category::Files];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::All => k!("All"),
+            Category::Apps => k!("Apps"),
+            Category::Settings => k!("Settings"),
+            Category::Files => k!("Files"),
+        }
+    }
+
+    pub fn keeps(self, target: &Target) -> bool {
+        match self {
+            Category::All => true,
+            Category::Apps => matches!(target, Target::App(_)),
+            Category::Settings => matches!(target, Target::Page(_)),
+            Category::Files => matches!(target, Target::File(_)),
+        }
+    }
+}
 
 /// An app from Windows' Applications folder.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,8 +119,29 @@ const FILE_AFTER: u32 = 4;
 /// Files of one name shown at most.
 const SAME_NAME: usize = 2;
 
+/// Initials of a name's words, plus capitals inside a word, so "Visual
+/// Studio Code" and "VisualStudioCode" both answer "vsc" and "PowerPoint" "pp".
+fn initials_of(raw: &str) -> String {
+    let mut out = String::new();
+    let mut new_word = true;
+    for c in raw.chars() {
+        if !c.is_alphanumeric() {
+            new_word = true;
+            continue;
+        }
+        if new_word || c.is_uppercase() {
+            if let Some(l) = c.to_lowercase().next() {
+                out.push(l);
+            }
+        }
+        new_word = false;
+    }
+    out
+}
+
 /// How well `name` answers `query`, lower being better; `None`: not at all.
 pub fn score(name: &str, query: &str) -> Option<u32> {
+    let raw = name;
     let (name, query) = (name.to_lowercase(), query.trim().to_lowercase());
     if query.is_empty() {
         return None;
@@ -101,9 +157,12 @@ pub fn score(name: &str, query: &str) -> Option<u32> {
     if asked.iter().all(|q| words.iter().any(|w| w.starts_with(q))) {
         return Some(20);
     }
-    let initials: String = words.iter().filter_map(|w| w.chars().next()).collect();
+    let initials = initials_of(raw);
     if query.chars().count() > 1 && initials.starts_with(&query) {
         return Some(30);
+    }
+    if let Some(s) = pinyin::score(raw, &query) {
+        return Some(s);
     }
     // One or two letters inside a word match nearly everything.
     if query.chars().count() > 2 && asked.iter().all(|q| name.contains(q)) {
@@ -255,24 +314,44 @@ pub fn rank(apps: &[AppItem], files: &[String], query: &str) -> Vec<Found> {
     rank_in(apps, files, query, crate::i18n::current())
 }
 
+/// Like `rank`, with what the user uses often ranked a little higher and
+/// only the results of `filter`.
+pub fn rank_with(apps: &[AppItem], files: &[String], query: &str, usage: Option<&Usage>, filter: Category) -> Vec<Found> {
+    rank_in_with(apps, files, query, crate::i18n::current(), usage, filter)
+}
+
 fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<Found> {
+    rank_in_with(apps, files, query, lang, None, Category::All)
+}
+
+fn rank_in_with(apps: &[AppItem], files: &[String], query: &str, lang: Lang, usage: Option<&Usage>, filter: Category) -> Vec<Found> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
     }
+    let lift = |s: u32, t: &Target| match usage {
+        Some(u) => u.adjust(s, t),
+        None => s,
+    };
     let of_apps = apps.iter().filter_map(|a| {
         let s = score(&a.name, query)?;
-        Some((s, Found { name: a.name.clone(), detail: k!("App").into(), target: Target::App(a.id.clone()) }))
+        let target = Target::App(a.id.clone());
+        filter.keeps(&target).then(|| (lift(s, &target), Found { name: a.name.clone(), detail: k!("App").into(), target }))
     });
     let local = local_page(lang, query);
     let of_pages = PAGES.iter().filter_map(|p| {
+        let target = Target::Page(p.address);
+        if !filter.keeps(&target) {
+            return None;
+        }
         // What it is also called counts a little less than its name.
         // Its name in the language shown, or in English.
         let named = score(tr(p.name), query).into_iter().chain(score(p.name, query)).min();
         let alias = if local == Some(p.name) { Some(5) } else { None };
         let s = named.into_iter().chain(alias).min()
             .or_else(|| p.also.split(',').filter_map(|w| score(w, query)).min().map(|s| s + 5))?;
-        Some((s + PAGE_AFTER, Found { name: p.name.into(), detail: k!("Settings").into(), target: Target::Page(p.address) }))
+        let s = s + PAGE_AFTER;
+        Some((lift(s, &target), Found { name: p.name.into(), detail: k!("Settings").into(), target }))
     });
     let mut seen: HashMap<String, usize> = HashMap::new();
     let of_files = files.iter().filter_map(|path| {
@@ -281,13 +360,18 @@ fn rank_in(apps: &[AppItem], files: &[String], query: &str, lang: Lang) -> Vec<F
         *times += 1;
         // A file's whole name is no better than the start of an app's.
         let s = score(name, query).unwrap_or(40).max(10);
-        (*times <= SAME_NAME).then(|| (s + FILE_AFTER, Found { name: name.into(), detail: short_folder(dir), target: Target::File(path.clone()) }))
+        let target = Target::File(path.clone());
+        (*times <= SAME_NAME && filter.keeps(&target))
+            .then(|| (lift(s + FILE_AFTER, &target), Found { name: name.into(), detail: short_folder(dir), target }))
     });
     let mut all: Vec<(u32, Found)> = of_apps.chain(of_pages).chain(of_files).collect();
     // Equals keep their order (files: the newest first).
     all.sort_by_key(|(s, _)| *s);
     let web = Found { name: trf("Search the web for “{}”", &[&query]), detail: String::new(), target: Target::Web(query.into()) };
     let answer = calc::eval(query).map(|v| Found { name: format!("= {}", calc::shown(v)), detail: k!("Copy").into(), target: Target::Answer(calc::shown(v)) });
+    if filter != Category::All {
+        return all.into_iter().map(|(_, f)| f).take(MOST).collect();
+    }
     answer.into_iter().chain(all.into_iter().map(|(_, f)| f).take(MOST)).chain([web]).collect()
 }
 
@@ -321,6 +405,35 @@ mod tests {
     fn letters_beyond_english_match_too() {
         assert_eq!(score("Éditeur", "éd"), Some(10));
         assert_eq!(score("ক্যালকুলেটর", "ক্যাল"), Some(10));
+    }
+
+    #[test]
+    fn camel_case_and_pinyin_are_found_by_initials_and_full_readings() {
+        assert_eq!(score("PowerPoint", "pp"), Some(30));
+        assert_eq!(score("VisualStudioCode", "vsc"), Some(30));
+        assert_eq!(score("微信", "weixin"), Some(31));
+        assert_eq!(score("微信", "wx"), Some(33));
+        let r = rank(&[app("微信"), app("WPS Office")], &[], "weixin");
+        assert_eq!(r[0].name, "微信");
+    }
+
+    #[test]
+    fn categories_filter_and_usage_lifts_frequent_results() {
+        use usage::Usage;
+        let apps = [app("Notepad"), app("Notes")];
+        let files = ["D:\\notes.txt".to_string()];
+        let only = |c: Category| rank_in_with(&apps, &files, "note", Lang::En, None, c).into_iter().map(|f| f.name).collect::<Vec<_>>();
+        assert_eq!(only(Category::Apps), ["Notepad", "Notes"]);
+        assert_eq!(only(Category::Files), ["notes.txt"]);
+        assert!(only(Category::Settings).is_empty());
+        let mut u = Usage::default();
+        for _ in 0..5 {
+            u.bump(&Target::App("id-Notes".into()));
+        }
+        let ranked = rank_in_with(&apps, &files, "note", Lang::En, Some(&u), Category::Apps);
+        assert_eq!(ranked[0].name, "Notes", "frequent result comes first");
+        assert!(Category::All.keeps(&Target::Web("x".into())));
+        assert!(!Category::Apps.keeps(&Target::Page("ms-settings:display")));
     }
 
     #[test]

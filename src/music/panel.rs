@@ -419,15 +419,19 @@ impl MusicPanel {
         self.lyrics.iter().find(|(k, _)| k == key).map(|(_, l)| l)
     }
 
-    /// Asks LRCLIB once per track, only when lyrics are turned on.
+    /// Asks for lyrics once per track, only when lyrics are turned on and
+    /// something is playing; one lookup at a time.
     fn maybe_fetch_lyrics(&mut self, ctx: &Ctx) {
         self.lyrics_on = ctx.cfg.music.lyrics;
         let Some(s) = &self.snap else { return };
-        if !self.lyrics_on || s.title.is_empty() {
+        if !self.lyrics_on || !s.playing || s.title.is_empty() {
+            return;
+        }
+        if self.lyrics_pending.is_some() {
             return;
         }
         let key = (s.title.clone(), s.artist.clone());
-        if self.lines_for(&key).is_some() || self.lyrics_pending.as_ref() == Some(&key) {
+        if self.lines_for(&key).is_some() {
             return;
         }
         self.lyrics_pending = Some(key.clone());
@@ -677,6 +681,8 @@ impl Panel for MusicPanel {
                     self.lyrics.pop_front();
                 }
                 self.lyrics.push_back((key.clone(), lines.clone()));
+                // A track that came up while this lookup ran gets its turn now.
+                self.maybe_fetch_lyrics(ctx);
                 true
             }
             _ => false,

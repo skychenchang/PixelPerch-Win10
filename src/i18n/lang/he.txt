@@ -736,3 +736,20 @@ Ctrl+Alt+H	Ctrl+Alt+H
 Add folder	הוסף תיקייה
 Icons per row	סמלים בשורה
 How many app icons fit in a row; Auto follows the width	כמה סמלי אפליקציות נכנסים בשורה; אוטומטי לפי הרוחב
+Copy code	העתק קוד
+Down offset	היסט למטה
+Empty the Recycle Bin?	לרוקן את סל המיחזור?
+Find my town by network	מצא את העיר שלי לפי הרשת
+Hide from screen capture	הסתר מצילומי מסך
+Keeps the island out of screenshots and recordings	שומר על האי מחוץ לצילומי מסך והקלטות
+Lunar date and solar terms	תאריך ירחי ומונדי שמש
+Moves the island from the centre of the screen	מזיז את האי ממרכז המסך
+OLED pixel shift	הזזת פיקסלים ל-OLED
+Recycle Bin	סל המיחזור
+Scales the whole island	משנה את גודל האי כולו
+Sideways offset	היסט הצידה
+Slowly moves the closed island by a pixel or two to protect OLED screens	מזיז לאט את האי הסגור בפיקסל או שניים להגנה על מסכי OLED
+The small line under the day	השורה הקטנה מתחת ליום
+Weather service	שירות מזג אוויר
+When no town is typed, guess it from the internet address	כשאין עיר מוקלדת, נחש אותה לפי כתובת האינטרנט
+Where the Widgets tab gets its weather; nmc.cn is best in China	מאיפה לשונית הווידג'טים מקבלת מזג אוויר; nmc.cn טוב ביותר בסין

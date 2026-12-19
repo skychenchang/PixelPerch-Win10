@@ -92,6 +92,16 @@ pub fn pin_target(entry: &str) -> PinTarget {
     }
 }
 
+/// Dock profiles as a TOML array of inline tables, for `config.toml`.
+pub fn profiles_toml(profiles: &[crate::config::DockProfile]) -> String {
+    use crate::settings::edit::{toml_array, toml_string};
+    let items: Vec<String> = profiles
+        .iter()
+        .map(|p| format!("{{ name = {}, pinned = {} }}", toml_string(&p.name), toml_array(&p.pinned)))
+        .collect();
+    format!("[{}]", items.join(", "))
+}
+
 /// The pins with `entry` added at the end, unless it's already there (in
 /// any case) or empty.
 pub fn pinned_with(list: &[String], entry: &str) -> Vec<String> {
@@ -291,6 +301,10 @@ fn link_keys(path: &str) -> PinKeys {
 
 /// What identifies a pin's windows.
 pub fn keys_for(entry: &str) -> PinKeys {
+    if super::stacks::is_recycle(entry) {
+        // The bin has no windows of its own: it never groups with Explorer.
+        return PinKeys { aumid: None, exe: None };
+    }
     match pin_target(entry) {
         PinTarget::App(id) if id.starts_with('{') => PinKeys { aumid: None, exe: Some(expand_known_folder(&id, known_folder)) },
         PinTarget::App(id) => PinKeys { aumid: Some(id), exe: None },
@@ -386,9 +400,13 @@ fn current_path(p: &str) -> String {
 
 /// Opens a pin (or a new window of an app). False when it couldn't.
 pub fn launch(entry: &str) -> bool {
-    let ok = match pin_target(entry) {
-        PinTarget::App(id) => launch_app(&id),
-        PinTarget::Path(p) => !p.chars().any(char::is_control) && invoke_item(&current_path(&p)),
+    let ok = if super::stacks::is_recycle(entry) {
+        invoke_item(super::stacks::RECYCLE_ENTRY)
+    } else {
+        match pin_target(entry) {
+            PinTarget::App(id) => launch_app(&id),
+            PinTarget::Path(p) => !p.chars().any(char::is_control) && invoke_item(&current_path(&p)),
+        }
     };
     if !ok {
         crate::log::debug("taskbar: an app failed to open");

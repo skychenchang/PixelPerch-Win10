@@ -598,6 +598,9 @@ mod tests {
 /// Whether the shell can still find an entry (an uninstalled app's pin
 /// can't be found).
 pub fn opens(entry: &str) -> bool {
+    if super::stacks::is_recycle(entry) {
+        return true;
+    }
     let item: Result<IShellItem> = unsafe { SHCreateItemFromParsingName(&HSTRING::from(entry), None) };
     item.is_ok()
 }

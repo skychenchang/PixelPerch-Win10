@@ -11,7 +11,7 @@ use windows::Foundation::Numerics::Vector2;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::Ime::{GCS_COMPSTR, GCS_RESULTSTR, IME_COMPOSITION_STRING, ISC_SHOWUICOMPOSITIONWINDOW, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_BACK, VK_LWIN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_BACK, VK_LBUTTON, VK_LWIN};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, HWND_TOPMOST, KillTimer, PostMessageW, RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE,
@@ -26,7 +26,7 @@ use crate::config::{self, Config, ConfigHolder, Dodge, FollowMode};
 use crate::events::{
     AppEvent, EventSender, WM_APP_ANIM_DONE, WM_APP_EVENT, WM_APP_FOREGROUND, WM_APP_FRAME, WM_APP_PICKER, WM_APP_PREVIEW, WM_APP_QUIT, WM_APP_SHOW, WM_APP_TRAY,
 };
-use crate::layout::{RectF, RectI, SizeClass, corner_radius, frame_rect, island_rect, island_size_dip};
+use crate::layout::{RectF, RectI, SizeClass, corner_radius, frame_rect, island_rect, island_size_dip, oled_offset};
 use crate::log;
 use crate::monitors::{self, MonitorInfo};
 
@@ -234,6 +234,12 @@ pub struct App {
     daily_from: Option<crate::wallpaper::sources::Section>,
     /// The calendar was opened for want of music, not picked.
     stood_in: bool,
+    /// The closed island's slow OLED shift now (physical px).
+    oled_offset: (i32, i32),
+    /// A press on the closed island that may become a drag to another screen.
+    closed_drag: Option<POINT>,
+    /// Whether the left button was down at the last cursor poll.
+    left_down: bool,
     tray: Tray,
     taskbar_created: u32,
     /// Single-instance mutex; released early on Restart.
@@ -464,6 +470,7 @@ impl App {
         let tray = Tray::add(hwnd, tray_visible(&cfg));
         let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
         crate::calendar::feeds::set_notes(cfg.calendar.notes);
+        crate::calendar::feeds::set_local_files(cfg.calendar.local.clone());
         crate::music::session::set_player(&cfg.music.player);
         let panels = arrange_panels(&panel_ids(&cfg), Vec::new(), &tx);
         config::watch::spawn(config::data_dir(), tx.clone());
@@ -533,12 +540,16 @@ impl App {
             redraw_armed: false,
             daily_from: None,
             stood_in: false,
+            oled_offset: (0, 0),
+            closed_drag: None,
+            left_down: false,
             tray,
             taskbar_created,
             mutex,
         };
         app.resize_content()?;
         overlay::set_click_through(hwnd, true);
+        overlay::set_capture_hidden(hwnd, app.cfg.current.island.hide_from_capture);
         crate::window::desktop::set_hidden(app.cfg.current.general.hide_desktop_icons);
         crate::ui::hover::set_reduce_motion(app.cfg.current.general.reduce_motion);
         taskbar::sync(&app.cfg.current, &app.dev, &app.tx);
@@ -975,7 +986,13 @@ impl App {
         let island = self.expanded_cfg();
         let scale = self.monitor.scale;
         let area = self.island_area();
-        let target = island_rect(area, scale, &island, size);
+        let mut target = island_rect(area, scale, &island, size);
+        let (dx, dy) = oled_offset(&island, size, unsafe { GetTickCount64() } / 60_000, scale);
+        self.oled_offset = (dx, dy);
+        target.left += dx;
+        target.top += dy;
+        target.right += dx;
+        target.bottom += dy;
         let (radius, hang, shoulder) = shape_of(&island, size, scale);
         let seen = !unseen(size, self.is_live(), island.idle);
         let tsize = Vector2 { x: target.width() as f32, y: target.height() as f32 };
@@ -989,6 +1006,15 @@ impl App {
         let offset = Vector2 { x: (target.left - frame.left) as f32, y: (target.top - frame.top) as f32 };
         self.visual.set_shape(tsize, offset, radius, hang, shoulder, animate && !moved)?;
         self.visual.set_seen(seen, animate && !moved)?;
+        // Clicks on the transparent corners and margins pass through to the
+        // windows underneath; a closed island is click-through altogether.
+        let region = (size == SizeClass::Expanded || size.is_popup()).then(|| RectI {
+            left: target.left - frame.left,
+            top: target.top - frame.top,
+            right: target.right - frame.left,
+            bottom: target.bottom - frame.top,
+        });
+        overlay::set_region(self.hwnd(), region, radius.round() as i32);
         self.size = size;
         self.target_rect = target;
         self.area = area;
@@ -1072,6 +1098,13 @@ impl App {
     /// Redraws the content surface for the current state.
     fn redraw(&mut self) {
         let started = crate::perf::enabled().then(std::time::Instant::now);
+        // The closed island moves to its next OLED place every few minutes.
+        if matches!(self.size, SizeClass::Idle | SizeClass::Collapsed) {
+            let want = oled_offset(&self.cfg.current.island, self.size, unsafe { GetTickCount64() } / 60_000, self.monitor.scale);
+            if want != self.oled_offset {
+                let _ = self.place(self.size, false);
+            }
+        }
         if self.size == SizeClass::Expanded && self.sync_expanded_size() {
             let _ = self.resize_content().and_then(|_| self.place(SizeClass::Expanded, false));
         }
@@ -1768,9 +1801,11 @@ impl App {
             crate::settings::window::reread();
         }
         self.set_island_theme();
+        overlay::set_capture_hidden(self.hwnd(), self.cfg.current.island.hide_from_capture);
         crate::window::desktop::set_hidden(self.cfg.current.general.hide_desktop_icons);
         crate::ui::hover::set_reduce_motion(self.cfg.current.general.reduce_motion);
         crate::calendar::feeds::set_notes(self.cfg.current.calendar.notes);
+        crate::calendar::feeds::set_local_files(self.cfg.current.calendar.local.clone());
         crate::music::session::set_player(&self.cfg.current.music.player);
         self.tray.set_visible(tray_visible(&self.cfg.current));
         let cfg = &self.cfg.current;
@@ -1902,6 +1937,22 @@ impl App {
         if unsafe { GetCursorPos(&mut pt) }.is_err() {
             return;
         }
+        let ldown = unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 };
+        let pressed = ldown && !self.left_down;
+        self.left_down = ldown;
+        // Dragging the closed clock takes the island to the screen under the pointer.
+        if self.closed_drag.is_some() {
+            if ldown {
+                if let Some(m) = monitors::cursor_monitor() {
+                    if m.id != self.monitor.id {
+                        self.move_to_monitor(m);
+                    }
+                }
+            } else {
+                self.finish_closed_drag();
+            }
+            return;
+        }
         if self.presence == Presence::Hidden {
             // Hidden for a fullscreen app: only follow the cursor to a screen without one.
             self.follow_cursor();
@@ -1923,6 +1974,16 @@ impl App {
             }
             return;
         }
+        // A fresh press on the closed island starts a drag instead of opening it.
+        if pressed && !self.size.is_popup() && self.target_rect.contains(pt.x, pt.y) {
+            self.closed_drag = Some(pt);
+            self.dwell.block_until_leave();
+            overlay::set_click_through(self.hwnd(), false);
+            unsafe {
+                SetCapture(self.hwnd());
+            }
+            return;
+        }
         if self.dwell.update(inside, now, delay) {
             self.pick_first_tab();
             let ids: Vec<PanelId> = self.panels.iter().map(|p| p.id()).collect();
@@ -1936,6 +1997,32 @@ impl App {
         if !inside {
             self.follow_cursor();
         }
+    }
+
+    /// Ends a drag of the closed island: clicks pass through again and the
+    /// island stays on the screen it was let go over.
+    fn finish_closed_drag(&mut self) {
+        self.closed_drag = None;
+        unsafe {
+            let _ = ReleaseCapture();
+        }
+        overlay::set_click_through(self.hwnd(), true);
+        self.dwell.block_until_leave();
+        if let Some(m) = monitors::cursor_monitor() {
+            if m.id != self.monitor.id {
+                self.move_to_monitor(m);
+            }
+        }
+    }
+
+    /// Moves the island to `m` at once (a drag across screens).
+    fn move_to_monitor(&mut self, m: MonitorInfo) {
+        self.monitor = m;
+        self.sync_expanded_size();
+        if let Err(e) = self.resize_content().and_then(|_| self.place(self.size, false)) {
+            log::debug(&format!("move to monitor failed: {e}"));
+        }
+        self.redraw();
     }
 
     /// Moves the island to the cursor's monitor when it follows the cursor.
@@ -2401,6 +2488,9 @@ impl App {
             }
             // Taken away (another window came up): no button-up follows.
             WM_CAPTURECHANGED => {
+                if self.closed_drag.take().is_some() {
+                    overlay::set_click_through(self.hwnd(), true);
+                }
                 self.end_tab_drag();
                 if std::mem::take(&mut self.pressed_in) && self.with_active(|p, ctx| p.on_press_end(false, ctx)) {
                     self.redraw();
@@ -2488,6 +2578,10 @@ impl App {
                     self.brightness_primed = true;
                 }
                 Some(LRESULT(1))
+            }
+            WM_LBUTTONUP if self.closed_drag.is_some() => {
+                self.finish_closed_drag();
+                Some(LRESULT(0))
             }
             WM_LBUTTONUP if self.size.is_popup() => {
                 if let Some(id) = app_of_popup(self.popups.current(Self::now_ms())).map(str::to_owned) {

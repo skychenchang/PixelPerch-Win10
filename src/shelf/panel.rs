@@ -41,6 +41,8 @@ const GLYPH_CONVERT: char = '\u{E90F}';
 const GLYPH_FILE: char = '\u{E7C3}';
 const GLYPH_REMOVE: char = '\u{E711}';
 const GLYPH_ALL: char = '\u{E7C2}';
+const GLYPH_PIN: char = '\u{E718}';
+const GLYPH_PINNED: char = '\u{E840}';
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShelfAction {
@@ -54,6 +56,8 @@ pub enum ShelfAction {
     /// Move what is dragged out, or copy it.
     Moves(bool),
     Clear,
+    /// Keep the island open while the shelf is showing.
+    KeepOpen(bool),
 }
 
 #[derive(Default)]
@@ -71,6 +75,8 @@ pub struct ShelfPanel {
     area: RectF,
     scroll: f32,
     trouble: Option<&'static str>,
+    /// The pin: the island stays open while this tab shows.
+    keep_open: bool,
 }
 
 fn faint(c: Rgba, a: u8) -> Rgba {
@@ -213,6 +219,12 @@ impl ShelfPanel {
         if self.items.len() > 1 {
             pill(p, Some(GLYPH_ALL), tr("Drag all"), ShelfAction::All);
         }
+        drop(pill);
+        let pin = RectF { x: right - 26.0, w: 24.0, ..r };
+        let (pg, pc) = if self.keep_open { (GLYPH_PINNED, theme.accent) } else { (GLYPH_PIN, theme.subtext) };
+        p.icon(pg, pin, 12.0, pc);
+        hits.push(HitRegion { rect: pin, action: Action::Shelf(ShelfAction::KeepOpen(!self.keep_open)), drag: false });
+        right = pin.x - GAP;
         self.draw_switch(p, RectF { w: right - r.x, ..r }, hits);
         right -= switch_w(p) + GAP;
         let words = trf("{} on the shelf", &[&self.items.len()]);
@@ -298,6 +310,11 @@ impl Panel for ShelfPanel {
         self.dragged = None;
         self.trouble = None;
         self.scroll = 0.0;
+        self.keep_open = false;
+    }
+
+    fn holds_open(&self) -> bool {
+        self.keep_open
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
@@ -341,6 +358,7 @@ impl Panel for ShelfPanel {
                 self.trouble = None;
                 self.set(Vec::new());
             }
+            ShelfAction::KeepOpen(on) => self.keep_open = *on,
         }
         true
     }

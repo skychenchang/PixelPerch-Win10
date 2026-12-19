@@ -735,3 +735,20 @@ Ctrl+Alt+H	Ctrl+Alt+H
 Add folder	फ़ोल्डर जोड़ें
 Icons per row	प्रति पंक्ति आइकन
 How many app icons fit in a row; Auto follows the width	एक पंक्ति में कितने ऐप आइकन आते हैं; ऑटो चौड़ाई के अनुसार
+Copy code	कोड कॉपी करें
+Down offset	नीचे ऑफ़सेट
+Empty the Recycle Bin?	रीसायकल बिन खाली करें?
+Find my town by network	नेटवर्क से मेरा शहर खोजें
+Hide from screen capture	स्क्रीन कैप्चर से छिपाएँ
+Keeps the island out of screenshots and recordings	आइलैंड को स्क्रीनशॉट और रिकॉर्डिंग से बाहर रखता है
+Lunar date and solar terms	चंद्र तिथि और सौर शब्द
+Moves the island from the centre of the screen	आइलैंड को स्क्रीन के केंद्र से हटाता है
+OLED pixel shift	OLED पिक्सेल शिफ़्ट
+Recycle Bin	रीसायकल बिन
+Scales the whole island	पूरे आइलैंड का आकार बदलता है
+Sideways offset	बग़ल का ऑफ़सेट
+Slowly moves the closed island by a pixel or two to protect OLED screens	OLED स्क्रीन की सुरक्षा के लिए बंद आइलैंड को धीरे-धीरे एक-दो पिक्सेल खिसकाता है
+The small line under the day	दिन के नीचे की छोटी पंक्ति
+Weather service	मौसम सेवा
+When no town is typed, guess it from the internet address	जब कोई शहर न लिखा हो, इंटरनेट पते से अनुमान लगाएँ
+Where the Widgets tab gets its weather; nmc.cn is best in China	विजेट टैब को मौसम कहाँ से मिलता है; चीन में nmc.cn सबसे अच्छा है

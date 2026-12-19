@@ -184,6 +184,16 @@ pub struct IslandCfg {
     /// Windows keeps a strip at the top free for the island, so maximised
     /// and snapped windows stop below it (#28).
     pub reserve: bool,
+    /// Overall size of the island in percent (80..=140).
+    pub scale: f32,
+    /// Moves the island sideways from the centre (DIP).
+    pub offset_x: f32,
+    /// Moves a floating island down from the top (DIP).
+    pub offset_y: f32,
+    /// Slowly shifts the closed island by a pixel or two, for OLED screens.
+    pub oled_shift: bool,
+    /// Keeps the island out of screenshots and recordings.
+    pub hide_from_capture: bool,
 }
 
 impl Default for IslandCfg {
@@ -209,6 +219,11 @@ impl Default for IslandCfg {
             music_line: false,
             music_title: false,
             reserve: false,
+            scale: 100.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            oled_shift: false,
+            hide_from_capture: true,
         }
     }
 }
@@ -413,11 +428,15 @@ pub struct AiApp {
 pub struct CalendarCfg {
     /// A note on the island shortly before a followed calendar's events.
     pub notes: bool,
+    /// Local `.ics` files to show beside the followed calendars (at most 8).
+    pub local: Vec<String>,
+    /// The lunar date and solar term under the day.
+    pub lunar: bool,
 }
 
 impl Default for CalendarCfg {
     fn default() -> Self {
-        Self { notes: true }
+        Self { notes: true, local: Vec::new(), lunar: true }
     }
 }
 
@@ -590,6 +609,17 @@ pub enum BarShape {
     Island,
 }
 
+/// One named set of dock pins.
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct DockProfile {
+    pub name: String,
+    pub pinned: Vec<String>,
+}
+
+/// The most dock profiles kept.
+pub const DOCK_PROFILES_MAX: usize = 6;
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TaskbarCfg {
@@ -613,6 +643,12 @@ pub struct TaskbarCfg {
     pub tray: BarMonitors,
     /// Unread notifications counted on the app icons.
     pub badges: bool,
+    /// Chat app flashes (WeChat, QQ, WeCom, Feishu, DingTalk) count as unread.
+    pub unread_flash: bool,
+    /// A flashing chat app wakes its hidden tray icon.
+    pub tray_wake: bool,
+    /// Keep CPU/memory/network readings going even when no panel shows them.
+    pub metrics: bool,
     /// Icons grow under the pointer.
     pub zoom: bool,
     /// How fast it moves.
@@ -656,6 +692,11 @@ pub struct TaskbarCfg {
     /// Pinned apps: paths or `shell:AppsFolder\<id>`. Absent until imported
     /// once from Windows' own pins.
     pub pinned: Option<Vec<String>>,
+    /// Up to six named sets of pins; the active one is chosen by `profile`.
+    /// Old `pinned` is migrated into a "Default" profile the first time.
+    pub profiles: Vec<DockProfile>,
+    /// The name of the active profile; empty: the first profile or `pinned`.
+    pub profile: String,
     /// Windows' own pins as the dock last saw them, so only pins made there
     /// since are added to the dock (#30).
     pub windows_pins: Option<Vec<String>>,
@@ -677,6 +718,9 @@ impl Default for TaskbarCfg {
             apps: BarApps::All,
             tray: BarMonitors::Primary,
             badges: true,
+            unread_flash: true,
+            tray_wake: false,
+            metrics: false,
             zoom: true,
             speed: BarSpeed::Normal,
             desktop: false,
@@ -698,6 +742,8 @@ impl Default for TaskbarCfg {
             gap: 8.0,
             icons: 100.0,
             pinned: None,
+            profiles: Vec::new(),
+            profile: String::new(),
             windows_pins: None,
             tray_order: Vec::new(),
         }
@@ -705,6 +751,34 @@ impl Default for TaskbarCfg {
 }
 
 impl TaskbarCfg {
+    /// The profiles, with old `pinned` migrated into a "Default" one when
+    /// there are none yet; at most six, named uniquely.
+    pub fn profiles_migrated(&self) -> Vec<DockProfile> {
+        let mut list: Vec<DockProfile> = self.profiles.iter().filter(|p| !p.name.trim().is_empty()).cloned().collect();
+        if list.is_empty() {
+            if let Some(pinned) = &self.pinned
+                && !pinned.is_empty()
+            {
+                list.push(DockProfile { name: "Default".into(), pinned: pinned.clone() });
+            }
+        }
+        list.truncate(DOCK_PROFILES_MAX);
+        list
+    }
+
+    /// The pins of the active profile (or of `pinned` when there are no profiles).
+    pub fn active_pins(&self) -> Option<Vec<String>> {
+        let profiles = self.profiles_migrated();
+        if profiles.is_empty() {
+            return self.pinned.clone();
+        }
+        let chosen = profiles
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(self.profile.trim()))
+            .or_else(|| profiles.first());
+        chosen.map(|p| p.pinned.clone())
+    }
+
     /// Whether maximised windows stop beside the dock: it stays, and isn't
     /// floated over them.
     pub fn keeps_room(&self) -> bool {
@@ -766,12 +840,76 @@ impl TempUnit {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WeatherSource {
+    /// China's National Meteorological Center (nmc.cn).
+    #[default]
+    Nmc,
+    OpenMeteo,
+    QWeather,
+}
+
+impl WeatherSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            WeatherSource::Nmc => "nmc",
+            WeatherSource::OpenMeteo => "openmeteo",
+            WeatherSource::QWeather => "qweather",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WidgetsCfg {
     /// The town whose weather to show; none is asked for while empty.
     pub place: String,
+    /// More towns to switch between in the Widgets tab (up to five with `place`).
+    pub places: Vec<String>,
     pub units: TempUnit,
+    /// Which weather service answers.
+    pub source: WeatherSource,
+    /// Find the town from the network's address when `place` is empty.
+    pub auto_locate: bool,
+    /// The QWeather host (`<id>.qweatherapi.com`); the key is kept sealed.
+    pub qweather_host: String,
+    /// The focus timer's length in minutes.
+    pub focus_minutes: u32,
+    /// Cups of water a day.
+    pub water_goal: u8,
+}
+
+impl Default for WidgetsCfg {
+    fn default() -> Self {
+        Self {
+            place: String::new(),
+            places: Vec::new(),
+            units: TempUnit::default(),
+            source: WeatherSource::default(),
+            auto_locate: false,
+            qweather_host: String::new(),
+            focus_minutes: 25,
+            water_goal: 8,
+        }
+    }
+}
+
+impl WidgetsCfg {
+    /// The towns to show, the typed one first, at most five.
+    pub fn cities(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for raw in std::iter::once(&self.place).chain(self.places.iter()) {
+            let city = raw.trim();
+            if !city.is_empty() && !out.iter().any(|c| c.eq_ignore_ascii_case(city)) {
+                out.push(city.to_string());
+                if out.len() == 5 {
+                    break;
+                }
+            }
+        }
+        out
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Default)]

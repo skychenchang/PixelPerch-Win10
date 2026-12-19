@@ -5,7 +5,7 @@
 use windows::Foundation::Uri;
 use windows::Storage::Streams::{DataReader, InputStreamOptions};
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior};
-use windows::Web::Http::{HttpClient, HttpCompletionOption, HttpResponseMessage};
+use windows::Web::Http::{HttpClient, HttpCompletionOption, HttpRequestMessage, HttpResponseMessage};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::{HSTRING, Result};
 
@@ -19,8 +19,19 @@ pub struct Net(HttpClient);
 
 impl Net {
     pub fn new() -> Result<Net> {
+        Self::with_redirects(true)
+    }
+
+    /// A client that never follows a redirect (QWeather's host must stay
+    /// under `qweatherapi.com`).
+    pub fn new_no_redirect() -> Result<Net> {
+        Self::with_redirects(false)
+    }
+
+    fn with_redirects(redirects: bool) -> Result<Net> {
         let filter = HttpBaseProtocolFilter::new()?;
         filter.SetAllowUI(false)?;
+        filter.SetAllowAutoRedirect(redirects)?;
         // Windows' own unpacking fails on the weather service's compressed
         // answers (0x80072F8F: decoding failed), so plain ones are asked for.
         filter.SetAutomaticDecompression(false)?;
@@ -41,6 +52,22 @@ impl Net {
 
     pub fn json(&self, url: &str) -> Result<Option<serde_json::Value>> {
         let Some(resp) = self.get(url)? else { return Ok(None) };
+        let body = resp.Content()?.ReadAsStringAsync()?.join()?;
+        Ok(serde_json::from_str(&body.to_string_lossy()).ok())
+    }
+
+    /// Like `json`, with extra request headers (a service that asks for its
+    /// own Referer, for one).
+    pub fn json_with(&self, url: &str, headers: &[(&str, &str)]) -> Result<Option<serde_json::Value>> {
+        let req = HttpRequestMessage::new()?;
+        req.SetRequestUri(&Uri::CreateUri(&HSTRING::from(url))?)?;
+        for (name, value) in headers {
+            req.Headers()?.Append(&HSTRING::from(*name), &HSTRING::from(*value))?;
+        }
+        let resp = self.0.SendRequestAsync(&req)?.join()?;
+        if !resp.IsSuccessStatusCode()? {
+            return Ok(None);
+        }
         let body = resp.Content()?.ReadAsStringAsync()?.join()?;
         Ok(serde_json::from_str(&body.to_string_lossy()).ok())
     }

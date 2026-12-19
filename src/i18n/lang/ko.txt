@@ -735,3 +735,20 @@ Ctrl+Alt+H	Ctrl+Alt+H
 Add folder	폴더 추가
 Icons per row	행당 아이콘 수
 How many app icons fit in a row; Auto follows the width	한 행에 들어가는 앱 아이콘 수입니다. 자동은 너비에 맞춥니다
+Copy code	코드 복사
+Down offset	아래쪽 오프셋
+Empty the Recycle Bin?	휴지통을 비울까요?
+Find my town by network	네트워크로 내 도시 찾기
+Hide from screen capture	화면 캡처에서 숨기기
+Keeps the island out of screenshots and recordings	섬이 스크린샷과 녹화에 찍히지 않게 함
+Lunar date and solar terms	음력 날짜와 절기
+Moves the island from the centre of the screen	섬을 화면 중앙에서 옮김
+OLED pixel shift	OLED 픽셀 시프트
+Recycle Bin	휴지통
+Scales the whole island	섬 전체 크기 조절
+Sideways offset	좌우 오프셋
+Slowly moves the closed island by a pixel or two to protect OLED screens	OLED 화면 보호를 위해 닫힌 섬을 몇 분마다 1~2픽셀씩 천천히 이동
+The small line under the day	날짜 아래 작은 줄
+Weather service	날씨 서비스
+When no town is typed, guess it from the internet address	도시를 입력하지 않으면 인터넷 주소로 추측
+Where the Widgets tab gets its weather; nmc.cn is best in China	위젯 탭의 날씨 출처; 중국에서는 nmc.cn이 가장 좋음

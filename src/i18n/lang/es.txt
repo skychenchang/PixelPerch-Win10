@@ -735,3 +735,20 @@ Ctrl+Alt+H	Ctrl+Alt+H
 Add folder	Añadir carpeta
 Icons per row	Iconos por fila
 How many app icons fit in a row; Auto follows the width	Cuántos iconos de app caben en una fila; Automático sigue el ancho
+Copy code	Copiar código
+Down offset	Desplazamiento hacia abajo
+Empty the Recycle Bin?	¿Vaciar la Papelera de reciclaje?
+Find my town by network	Encontrar mi ciudad por la red
+Hide from screen capture	Ocultar en capturas de pantalla
+Keeps the island out of screenshots and recordings	Mantiene la isla fuera de capturas y grabaciones
+Lunar date and solar terms	Fecha lunar y términos solares
+Moves the island from the centre of the screen	Mueve la isla desde el centro de la pantalla
+OLED pixel shift	Desplazamiento de píxeles OLED
+Recycle Bin	Papelera de reciclaje
+Scales the whole island	Escala toda la isla
+Sideways offset	Desplazamiento lateral
+Slowly moves the closed island by a pixel or two to protect OLED screens	Mueve lentamente la isla cerrada uno o dos píxeles para proteger pantallas OLED
+The small line under the day	La línea pequeña bajo el día
+Weather service	Servicio meteorológico
+When no town is typed, guess it from the internet address	Si no hay ciudad escrita, adivinarla por la dirección de internet
+Where the Widgets tab gets its weather; nmc.cn is best in China	De dónde obtiene el tiempo la pestaña Widgets; nmc.cn es mejor en China

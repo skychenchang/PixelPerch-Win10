@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use super::{MOST, Todo, ordered, overdue, parse};
+use super::{MOST, Todo, complete, ordered, overdue, parse, parse_full, rollover_all};
 use crate::calendar::remind::{self, when_text};
 use crate::clipboard::panel::now_unix_ms;
 use crate::config::{Rgba, data_dir};
@@ -70,7 +70,12 @@ impl TodoPanel {
     }
 
     fn load(&mut self, file: PathBuf) {
-        self.items = ordered(&kept::load::<Vec<Todo>>(&file));
+        let mut items = kept::load::<Vec<Todo>>(&file);
+        let now = remind::now();
+        if rollover_all(&mut items, now) {
+            let _ = kept::save(&file, &ordered(&items));
+        }
+        self.items = ordered(&items);
         self.file = Some(file);
     }
 
@@ -84,17 +89,18 @@ impl TodoPanel {
 
     /// False when nothing was typed, or no more fit.
     fn add(&mut self, text: &str, now: i64) -> bool {
-        let Some((text, due)) = parse(text, now).filter(|_| self.items.len() < MOST) else { return false };
+        let Some((text, due, repeat)) = parse_full(text, now).filter(|_| self.items.len() < MOST) else { return false };
         // The newest wins ties, also when added within the same millisecond.
         let added_ms = (now_unix_ms() as u64).max(self.items.iter().map(|t| t.added_ms + 1).max().unwrap_or(0));
-        self.items.push(Todo { text, due, done: false, added_ms });
+        self.items.push(Todo { text, due, done: false, added_ms, repeat });
         self.changed();
         true
     }
 
     fn toggle(&mut self, i: usize) {
+        let now = remind::now();
         let Some(t) = self.items.get_mut(i) else { return };
-        t.done = !t.done;
+        complete(t, now);
         self.changed();
     }
 
@@ -347,7 +353,7 @@ mod tests {
     #[test]
     fn no_more_than_the_most_are_taken() {
         let mut t = TodoPanel::new();
-        t.items = (0..MOST).map(|i| Todo { text: i.to_string(), due: None, done: false, added_ms: 0 }).collect();
+        t.items = (0..MOST).map(|i| Todo { text: i.to_string(), due: None, done: false, added_ms: 0, repeat: None }).collect();
         assert!(!t.add("one too many", NOW));
     }
 
@@ -358,11 +364,11 @@ mod tests {
         let mut t = TodoPanel::new();
         let ms = now_unix_ms() as u64;
         t.items = ordered(&[
-            Todo { text: "Pay rent".into(), due: Some(now + 3 * DAY_MIN), done: false, added_ms: ms },
-            Todo { text: "Call the dentist".into(), due: Some(now - 60), done: false, added_ms: ms },
-            Todo { text: "Buy a birthday present for Mira".into(), due: None, done: false, added_ms: ms },
-            Todo { text: "Water the plants".into(), due: None, done: true, added_ms: ms },
-            Todo { text: "Send the report".into(), due: None, done: true, added_ms: ms },
+            Todo { text: "Pay rent".into(), due: Some(now + 3 * DAY_MIN), done: false, added_ms: ms, repeat: None },
+            Todo { text: "Call the dentist".into(), due: Some(now - 60), done: false, added_ms: ms, repeat: None },
+            Todo { text: "Buy a birthday present for Mira".into(), due: None, done: false, added_ms: ms, repeat: None },
+            Todo { text: "Water the plants".into(), due: None, done: true, added_ms: ms, repeat: None },
+            Todo { text: "Send the report".into(), due: None, done: true, added_ms: ms, repeat: None },
         ]);
         crate::ui::painter::shot::tab(PanelId::Todo, |p, area, hits| t.draw(p, area, hits));
     }

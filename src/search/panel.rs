@@ -3,13 +3,14 @@
 use std::collections::{HashMap, HashSet};
 
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap1;
-use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_DOWN, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_1, VK_CONTROL, VK_DOWN, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
 use super::index::Files;
 use super::recent::Recent;
 use super::shell::{Shell, show_in_folder};
-use super::{AppItem, Found, News, Target, rank};
+use super::usage::Usage;
+use super::{AppItem, Category, Found, News, Target, rank_with};
 use crate::clipboard::watch::{Payload, write};
 use crate::config::{Rgba, data_dir};
 use crate::controls::system;
@@ -51,6 +52,8 @@ const GLYPH_WEB: char = '\u{E774}';
 const GLYPH_FORGET: char = '\u{E711}';
 const GLYPH_FOLDER: char = '\u{E838}';
 const GLYPH_SUM: char = '\u{E8EF}';
+const GLYPH_PIN: char = '\u{E718}';
+const GLYPH_PINNED: char = '\u{E840}';
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SearchAction {
@@ -62,6 +65,10 @@ pub enum SearchAction {
     /// Take one, or all, off what was opened before.
     Forget(usize),
     ForgetAll,
+    /// Show only one kind of result.
+    Filter(Category),
+    /// Keep the island open while search is showing.
+    Pin(bool),
 }
 
 #[derive(Default)]
@@ -76,6 +83,12 @@ pub struct SearchPanel {
     found: Vec<Found>,
     /// What was opened before; it stands in `found` while nothing is typed.
     recent: Recent,
+    /// Which kind of result is shown.
+    filter: Category,
+    /// What the user opens often, to rank it higher.
+    usage: Usage,
+    /// The pin: the island stays open while search shows.
+    pinned: bool,
     selected: usize,
     /// The web row was gone to on purpose: Enter may send the words there.
     web_meant: bool,
@@ -167,6 +180,21 @@ fn glyph_of(t: &Target) -> char {
     }
 }
 
+fn key_down(vk: u16) -> bool {
+    unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
+
+/// Ctrl+1..4 picks a category. Ctrl+A (also `'\u{1}'`) still selects the
+/// field's text; only the 1 key being down makes it the first category.
+fn filter_key(c: char) -> Option<usize> {
+    match c {
+        '\u{1}' if key_down(VK_1.0) => Some(0),
+        '\u{2}'..='\u{4}' => Some(c as usize - 1),
+        '1'..='4' if key_down(VK_CONTROL.0) => Some(c as usize - '1' as usize),
+        _ => None,
+    }
+}
+
 /// False when it couldn't be opened.
 fn open(t: &Target) -> bool {
     unsafe {
@@ -217,7 +245,11 @@ impl SearchPanel {
         self.failed = false;
         // The same result stays selected when better ones come in above it.
         let was = self.found.get(self.selected).filter(|_| self.selected > 0).cloned();
-        self.found = if self.shows_recent() { self.recent.list().to_vec() } else { rank(&self.apps, &self.files, &self.field.text) };
+        self.found = if self.shows_recent() {
+            self.recent.list().iter().filter(|f| self.filter.keeps(&f.target)).cloned().collect()
+        } else {
+            rank_with(&self.apps, &self.files, &self.field.text, Some(&self.usage), self.filter)
+        };
         self.selected = was.and_then(|w| self.found.iter().position(|f| *f == w)).unwrap_or(0);
         // Draw brings the selected one into view.
         self.seen = usize::MAX;
@@ -255,6 +287,7 @@ impl SearchPanel {
         self.selected = i;
         self.failed = !opened;
         if opened {
+            self.usage.bump(&f.target);
             self.recent.add(&f);
             // The keyboard goes to what opens, not back to the window before.
             self.field.let_go();
@@ -374,6 +407,9 @@ impl Panel for SearchPanel {
         if !self.recent.is_loaded() {
             self.recent = Recent::load(data_dir().join("search.json"));
         }
+        if !self.usage.is_loaded() {
+            self.usage = Usage::load(data_dir().join("search-usage.json"));
+        }
         self.refresh();
     }
 
@@ -382,6 +418,8 @@ impl Panel for SearchPanel {
         self.field.text.clear();
         self.files.clear();
         self.found.clear();
+        self.filter = Category::All;
+        self.pinned = false;
         self.selected = 0;
         self.scroll = 0.0;
         self.seen = 0;
@@ -394,8 +432,29 @@ impl Panel for SearchPanel {
         let bar = RectF { h: FIELD_H, ..area };
         p.round_rect(bar, FIELD_H / 2.0, faint(theme.text, if self.field.active() { 0x20 } else { 0x14 }));
         p.icon(GLYPH_SEARCH, RectF { x: bar.x + 8.0, w: 28.0, ..bar }, 14.0, theme.subtext);
-        self.field.draw(p, RectF { x: bar.x + 40.0, w: bar.w - 56.0, ..bar }, tr("Search"), 14.0);
         hits.push(HitRegion { rect: bar, action: Action::Search(SearchAction::Focus), drag: false });
+        // Category chips at the right end of the field; Ctrl+1..4 do the same.
+        let chip_st = TextStyle { size: 11.5, weight: 600, ..TextStyle::default() };
+        let widths: Vec<f32> = Category::ALL.iter().map(|c| p.text_width(tr(c.label()), &chip_st).ceil() + 16.0).collect();
+        let total: f32 = widths.iter().sum::<f32>() + 4.0 * (widths.len().saturating_sub(1)) as f32;
+        let pin = RectF { x: bar.x + bar.w - 28.0, y: bar.y + (bar.h - 22.0) / 2.0, w: 22.0, h: 22.0 };
+        let (pg, pc) = if self.pinned { (GLYPH_PINNED, theme.accent) } else { (GLYPH_PIN, theme.subtext) };
+        p.icon(pg, pin, 12.0, pc);
+        hits.push(HitRegion { rect: pin, action: Action::Search(SearchAction::Pin(!self.pinned)), drag: false });
+        let mut cx = bar.x + bar.w - 34.0 - total;
+        for (i, cat) in Category::ALL.iter().enumerate() {
+            let r = RectF { x: cx, y: bar.y + (bar.h - 22.0) / 2.0, w: widths[i], h: 22.0 };
+            let on = *cat == self.filter;
+            if on {
+                p.round_rect(r, 11.0, faint(theme.accent, 0x30));
+            }
+            let st = TextStyle { color: if on { theme.accent } else { theme.subtext }, align: Align::Center, ..chip_st.clone() };
+            p.text(tr(cat.label()), r, &st);
+            hits.push(HitRegion { rect: r, action: Action::Search(SearchAction::Filter(*cat)), drag: false });
+            cx += widths[i] + 4.0;
+        }
+        let field_w = (bar.x + bar.w - 34.0 - total - 8.0 - (bar.x + 40.0)).max(80.0);
+        self.field.draw(p, RectF { x: bar.x + 40.0, w: field_w, ..bar }, tr("Search"), 14.0);
         let list = RectF { y: area.y + FIELD_H + FIELD_GAP, h: area.h - FIELD_H - FIELD_GAP, ..area };
         if self.shows_recent() && !self.found.is_empty() {
             self.rows = recent_fit(list.h - RECENT_HEAD).0;
@@ -447,11 +506,23 @@ impl Panel for SearchPanel {
                 self.recent.clear();
                 self.refresh();
             }
+            SearchAction::Filter(cat) => {
+                self.filter = *cat;
+                self.refresh();
+                self.scroll = 0.0;
+            }
+            SearchAction::Pin(on) => self.pinned = *on,
         }
         true
     }
 
     fn on_char(&mut self, c: char, ctx: &mut Ctx) -> bool {
+        if let Some(cat) = filter_key(c) {
+            self.filter = Category::ALL[cat];
+            self.refresh();
+            self.scroll = 0.0;
+            return true;
+        }
         match c {
             '\r' => self.enter(false, ctx),
             // Ctrl+Enter.
@@ -510,7 +581,7 @@ impl Panel for SearchPanel {
     }
 
     fn holds_open(&self) -> bool {
-        self.field.has_keyboard()
+        self.field.has_keyboard() || self.pinned
     }
 
     fn on_event(&mut self, e: &AppEvent, ctx: &mut Ctx) -> bool {

@@ -75,6 +75,10 @@ pub enum ClipAction {
     /// Keep no more copies from the app item `0` came from (#22).
     SkipApp(u64),
     DragStart(u64),
+    /// Keep the island open while the clipboard shows.
+    KeepOpen(bool),
+    /// Copy the one-time code found in this item.
+    CopyOtp(u64),
 }
 
 /// Short "how long ago" for a card footer.
@@ -134,6 +138,7 @@ pub struct ClipPanel {
     tab: Option<ClipKind>,
     search: Field,
     paused: bool,
+    keep_open: bool,
     scroll: f32,
     thumbs: HashMap<u64, ID2D1Bitmap1>,
     dirty: bool,
@@ -154,6 +159,7 @@ impl ClipPanel {
             tab: None,
             search: Field::default(),
             paused: false,
+            keep_open: false,
             scroll: 0.0,
             thumbs: HashMap::new(),
             dirty: false,
@@ -355,7 +361,11 @@ impl ClipPanel {
         let (g, c) = if self.paused { (GLYPH_RECORD, theme.accent) } else { (GLYPH_PAUSE, theme.subtext) };
         p.icon(g, pause, 12.0, c);
         hits.push(HitRegion { rect: pause, action: Action::Clip(ClipAction::TogglePause), drag: false });
-        let search = RectF { x: pause.x - 6.0 - SEARCH_W, y: r.y, w: SEARCH_W, h: r.h };
+        let pin = RectF { x: pause.x - 26.0, w: 24.0, ..clear };
+        let (pg, pc) = if self.keep_open { (GLYPH_PINNED, theme.accent) } else { (GLYPH_PIN, theme.subtext) };
+        p.icon(pg, pin, 12.0, pc);
+        hits.push(HitRegion { rect: pin, action: Action::Clip(ClipAction::KeepOpen(!self.keep_open)), drag: false });
+        let search = RectF { x: pin.x - 6.0 - SEARCH_W, y: r.y, w: SEARCH_W, h: r.h };
         p.round_rect(search, r.h / 2.0, faint(theme.text, if self.search.active() { 0x24 } else { 0x14 }));
         p.icon(GLYPH_SEARCH, RectF { x: search.x + 6.0, w: 18.0, ..search }, 11.0, theme.subtext);
         let field = RectF { x: search.x + 26.0, w: search.w - 32.0, ..search };
@@ -386,8 +396,21 @@ impl ClipPanel {
             }
             ClipKind::Text => {
                 let st = TextStyle { size: 12.0, color: theme.text, ellipsis: false, ..TextStyle::default() };
-                let t: String = it.text.as_deref().unwrap_or("").chars().take(400).collect();
+                let raw = it.text.as_deref().unwrap_or("");
+                let otp = crate::otp::detect(raw);
+                let shown = if otp.is_some() { crate::otp::mask(raw) } else { raw.to_string() };
+                let t: String = shown.chars().take(400).collect();
                 p.text(t.trim(), body, &st);
+                if otp.is_some() {
+                    // The code is hidden above; one click copies just it.
+                    let label = tr("Copy code");
+                    let bs = TextStyle { size: 9.5, weight: 700, color: theme.accent, align: Align::Center, ..TextStyle::default() };
+                    let w = p.text_width(label, &bs).ceil() + 14.0;
+                    let b = RectF { x: body.x + body.w - w, y: body.y + body.h - 20.0, w, h: 18.0 };
+                    p.round_rect(b, 9.0, faint(theme.accent, 0x2E));
+                    p.text(label, b, &bs);
+                    hits.push(HitRegion { rect: b, action: Action::Clip(ClipAction::CopyOtp(it.id)), drag: false });
+                }
             }
             ClipKind::Link => {
                 let url = it.text.as_deref().unwrap_or("").trim();
@@ -469,7 +492,12 @@ impl Panel for ClipPanel {
     fn on_close(&mut self, _ctx: &mut Ctx) {
         self.search.release();
         self.clear_armed = None;
+        self.keep_open = false;
         self.save(true);
+    }
+
+    fn holds_open(&self) -> bool {
+        self.keep_open || self.search.has_keyboard()
     }
 
     fn draw(&mut self, p: &mut Painter, area: RectF, hits: &mut Vec<HitRegion>) {
@@ -559,6 +587,14 @@ impl Panel for ClipPanel {
             }
             ClipAction::TogglePause => self.paused = !self.paused,
             ClipAction::DragStart(id) => self.drag_out(*id),
+            ClipAction::KeepOpen(on) => self.keep_open = *on,
+            ClipAction::CopyOtp(id) => {
+                let Some(item) = self.store.items.iter().find(|i| i.id == *id) else { return true };
+                let Some(code) = item.text.as_deref().and_then(crate::otp::detect) else { return true };
+                if let Err(e) = watch::write(ctx.hwnd, Payload::Text(&code)) {
+                    log::debug(&format!("copying the code failed: {e}"));
+                }
+            }
         }
         true
     }

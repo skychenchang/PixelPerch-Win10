@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
 use super::dates::{Day, Month, distance, week_start};
 use super::feeds;
 use super::ics::Event;
+use super::lunar;
 use super::remind::{self, Reminder, Reminders, when_text};
 use super::words::{self, DAY_MIN, Why};
 use crate::config::{Rgba, data_dir};
@@ -98,6 +99,8 @@ pub struct CalendarPanel {
     /// The day's column as drawn last.
     day_area: RectF,
     popups: Vec<PopupKind>,
+    /// Show the lunar date and solar term under the day.
+    lunar: bool,
 }
 
 impl CalendarPanel {
@@ -118,6 +121,7 @@ impl CalendarPanel {
             over_day: false,
             day_area: RectF::default(),
             popups: Vec::new(),
+            lunar: true,
         }
     }
 
@@ -171,7 +175,10 @@ impl CalendarPanel {
         p.text(&d.day.to_string(), RectF { y: r.y - 4.0, w: nw, ..r }, &number);
         let side = RectF { x: r.x + nw + 10.0, w: r.w - nw - 10.0, ..r };
         p.text(&d.text("dddd"), RectF { h: 20.0, ..side }, &line(14.5, 600, theme.accent));
-        p.text(&format!("{}  ·  {}", distance(d, today), trf("W{}", &[&d.week()])), RectF { y: r.y + 19.0, h: 17.0, ..side }, &line(12.0, 400, theme.subtext));
+        let lunar = if self.lunar { lunar::describe(d.year, d.month, d.day) } else { String::new() };
+        let when = format!("{}  ·  {}", distance(d, today), trf("W{}", &[&d.week()]));
+        let when = if lunar.is_empty() { when } else { format!("{when}  ·  {lunar}") };
+        p.text(&when, RectF { y: r.y + 19.0, h: 17.0, ..side }, &line(12.0, 400, theme.subtext));
         p.text(&clock_text().0, RectF { y: r.y + 35.0, h: 19.0, ..side }, &line(13.5, 600, theme.text));
     }
 
@@ -461,8 +468,9 @@ impl Panel for CalendarPanel {
         PanelId::Calendar
     }
 
-    fn on_open(&mut self, _ctx: &mut Ctx) {
+    fn on_open(&mut self, ctx: &mut Ctx) {
         self.week_starts = week_start();
+        self.lunar = ctx.cfg.calendar.lunar;
         self.wheel = 0;
         self.go_to(Day::today());
         self.reminders.see();

@@ -735,3 +735,20 @@ Ctrl+Alt+H	Ctrl+Alt+H
 Add folder	添加文件夹
 Icons per row	每行图标数量
 How many app icons fit in a row; Auto follows the width	每行显示多少个应用图标；自动会随宽度调整
+Copy code	复制验证码
+Down offset	向下偏移
+Empty the Recycle Bin?	清空回收站？
+Find my town by network	通过网络查找我的城市
+Hide from screen capture	从截屏中隐藏
+Keeps the island out of screenshots and recordings	让灵动岛不出现在截图和录屏中
+Lunar date and solar terms	农历日期与节气
+Moves the island from the centre of the screen	将灵动岛移离屏幕中心
+OLED pixel shift	OLED 像素偏移
+Recycle Bin	回收站
+Scales the whole island	缩放整个灵动岛
+Sideways offset	水平偏移
+Slowly moves the closed island by a pixel or two to protect OLED screens	缓慢移动收起的灵动岛一两个像素，保护 OLED 屏幕
+The small line under the day	日期下方的小字
+Weather service	天气服务
+When no town is typed, guess it from the internet address	未填写城市时，根据网络地址推测所在城市
+Where the Widgets tab gets its weather; nmc.cn is best in China	小组件页面的天气来源；在中国推荐使用 nmc.cn

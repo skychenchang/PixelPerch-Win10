@@ -96,9 +96,14 @@ pub const OPEN_WIDTH_MIN: f32 = 520.0;
 pub const SLIM_H_MIN: f32 = 2.0;
 pub const SLIM_H_MAX: f32 = 12.0;
 
+/// How large the island is drawn, as a factor (0.8..=1.4).
+pub fn size_factor(cfg: &IslandCfg) -> f32 {
+    cfg.scale.clamp(80.0, 140.0) / 100.0
+}
+
 /// Island size in DIPs for a state.
 pub fn island_size_dip(cfg: &IslandCfg, size: SizeClass) -> (f32, f32) {
-    match size {
+    let (w, h) = match size {
         SizeClass::Slim => (cfg.slim_w, cfg.slim_h.clamp(SLIM_H_MIN, SLIM_H_MAX)),
         SizeClass::Idle => ((IDLE_WIDTH + 2.0 * shoulder_dip(cfg, size)).min(cfg.collapsed_w), IDLE_HEIGHT.min(cfg.collapsed_h)),
         SizeClass::Collapsed => (cfg.collapsed_w, cfg.collapsed_h),
@@ -108,20 +113,40 @@ pub fn island_size_dip(cfg: &IslandCfg, size: SizeClass) -> (f32, f32) {
             ((w + 2.0 * shoulder_dip(cfg, size)).min(cfg.expanded_w), h)
         }
         SizeClass::Expanded => (cfg.expanded_w.max(OPEN_WIDTH_MIN), cfg.expanded_h),
-    }
+    };
+    let f = size_factor(cfg);
+    let w = w * f;
+    let h = h * f;
+    // Open, the tabs still need room even at the smallest scale.
+    if size == SizeClass::Expanded { (w.max(OPEN_WIDTH_MIN), h) } else { (w, h) }
 }
 
-/// The island's screen rectangle: horizontally centred on the monitor, at the top.
+/// The island's screen rectangle: centred on the monitor, at the top, moved
+/// by the user's offsets (kept on the screen).
 pub fn island_rect(monitor: RectI, scale: f32, cfg: &IslandCfg, size: SizeClass) -> RectI {
     let (w_dip, h_dip) = island_size_dip(cfg, size);
     let w = (w_dip * scale).round() as i32;
     let h = (h_dip * scale).round() as i32;
     let top = match (cfg.shape, size) {
         (_, SizeClass::Slim) | (Shape::Hanging, _) => monitor.top,
-        (Shape::Floating, _) => monitor.top + (cfg.top_offset * scale).round() as i32,
+        (Shape::Floating, _) => monitor.top + ((cfg.top_offset + cfg.offset_y) * scale).round() as i32,
     };
-    let left = monitor.left + (monitor.width() - w) / 2;
+    let top = top.clamp(monitor.top, (monitor.bottom - h).max(monitor.top));
+    let left = monitor.left + (monitor.width() - w) / 2 + (cfg.offset_x * scale).round() as i32;
+    let left = left.clamp(monitor.left, (monitor.right - w).max(monitor.left));
     RectI { left, top, right: left + w, bottom: top + h }
+}
+
+/// The slow shift of a closed island on OLED screens, in physical pixels:
+/// four nearby places, changing every few minutes. Off when not asked for,
+/// and never for an open island or a popup.
+pub fn oled_offset(cfg: &IslandCfg, size: SizeClass, minutes: u64, scale: f32) -> (i32, i32) {
+    if !cfg.oled_shift || !matches!(size, SizeClass::Idle | SizeClass::Collapsed) {
+        return (0, 0);
+    }
+    const PLACES: [(i32, i32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
+    let (dx, dy) = PLACES[((minutes / 3) % 4) as usize];
+    ((dx as f32 * scale).round() as i32, (dy as f32 * scale).round() as i32)
 }
 
 /// Where the island may sit on `screen`: below a bar along the top (Windows'
@@ -351,6 +376,42 @@ mod tests {
     #[test]
     fn default_shape_is_the_hanging_notch() {
         assert_eq!(IslandCfg::default().shape, Shape::Hanging);
+    }
+
+    #[test]
+    fn the_size_factor_scales_the_island_and_keeps_open_tabs_usable() {
+        let base = IslandCfg::default();
+        let small = IslandCfg { scale: 80.0, ..base.clone() };
+        let large = IslandCfg { scale: 140.0, ..base.clone() };
+        assert_eq!(island_size_dip(&base, SizeClass::Collapsed), (200.0, 34.0));
+        assert_eq!(island_size_dip(&small, SizeClass::Collapsed), (160.0, 27.2));
+        assert_eq!(island_size_dip(&large, SizeClass::Collapsed), (280.0, 47.6));
+        assert_eq!(island_size_dip(&small, SizeClass::Expanded).0, OPEN_WIDTH_MIN, "tabs keep their room");
+        assert_eq!(island_size_dip(&IslandCfg { scale: 10.0, ..base.clone() }, SizeClass::Collapsed), (160.0, 27.2));
+    }
+
+    #[test]
+    fn offsets_move_the_island_but_keep_it_on_the_screen() {
+        let m = RectI { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let cfg = IslandCfg { shape: Shape::Floating, offset_x: 100.0, offset_y: 12.0, ..Default::default() };
+        let r = island_rect(m, 1.0, &cfg, SizeClass::Collapsed);
+        let base = island_rect(m, 1.0, &IslandCfg { shape: Shape::Floating, ..Default::default() }, SizeClass::Collapsed);
+        assert_eq!((r.left - base.left, r.top - base.top), (100, 12));
+        let far = IslandCfg { offset_x: 5000.0, ..cfg.clone() };
+        assert_eq!(island_rect(m, 1.0, &far, SizeClass::Collapsed).right, 1920);
+        let hanging = IslandCfg { shape: Shape::Hanging, offset_y: 50.0, ..Default::default() };
+        assert_eq!(island_rect(m, 1.0, &hanging, SizeClass::Collapsed).top, 0, "a hanging notch stays on the edge");
+    }
+
+    #[test]
+    fn oled_shift_is_slow_and_only_for_the_closed_island() {
+        let cfg = IslandCfg { oled_shift: true, ..Default::default() };
+        assert_eq!(oled_offset(&cfg, SizeClass::Expanded, 600, 1.0), (0, 0));
+        assert_eq!(oled_offset(&IslandCfg::default(), SizeClass::Idle, 600, 1.0), (0, 0));
+        let places: Vec<(i32, i32)> = (0..4).map(|i| oled_offset(&cfg, SizeClass::Idle, i * 3, 1.0)).collect();
+        assert_eq!(places, [(0, 0), (1, 0), (0, 1), (1, 1)]);
+        assert_eq!(oled_offset(&cfg, SizeClass::Idle, 600, 1.0), (0, 0), "same place for minutes");
+        assert_eq!(oled_offset(&cfg, SizeClass::Collapsed, 3, 1.5), (2, 0));
     }
 
     #[test]

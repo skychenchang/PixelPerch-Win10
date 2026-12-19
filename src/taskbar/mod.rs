@@ -24,6 +24,7 @@ pub mod flyout;
 pub mod geometry;
 pub mod hide;
 pub mod icons;
+pub mod metrics;
 pub mod jumplist;
 pub mod layout;
 pub mod lang;
@@ -34,6 +35,7 @@ mod peekbar;
 mod quick;
 pub mod pins;
 mod relaunch;
+pub mod stacks;
 pub mod tasks;
 mod tip;
 pub mod tray;
@@ -972,9 +974,27 @@ impl Host {
     /// Start, say) join the dock's list (#30), and apps unpinned there leave
     /// it (#38). Both are saved to the config.
     fn load_pins(&mut self) {
-        use crate::settings::edit::{save_key, toml_array};
+        use crate::settings::edit::{save_key, toml_array, toml_string};
+        // Old `pinned` becomes a "Default" profile once; later edits go to
+        // the active profile (and are mirrored to `pinned` for older builds).
+        let migrated = self.cfg.profiles_migrated();
+        if migrated != self.cfg.profiles {
+            if let Err(e) = save_key("taskbar", "profiles", &pins::profiles_toml(&migrated)) {
+                log::debug(&format!("taskbar: {e}"));
+            }
+            self.cfg.profiles = migrated;
+            if self.cfg.profile.trim().is_empty()
+                && let Some(first) = self.cfg.profiles.first()
+            {
+                if let Err(e) = save_key("taskbar", "profile", &toml_string(&first.name)) {
+                    log::debug(&format!("taskbar: {e}"));
+                }
+                self.cfg.profile = first.name.clone();
+            }
+        }
+        let current = self.cfg.active_pins();
         let windows = pins::import_windows_pins();
-        let entries = match &self.cfg.pinned {
+        let entries = match &current {
             None => windows.clone(),
             Some(list) => {
                 let seen = self.cfg.windows_pins.as_deref().unwrap_or(list);
@@ -989,15 +1009,33 @@ impl Host {
         };
         log::debug(&format!(
             "taskbar: pins {} -> {}, Windows has {}, seen {}",
-            self.cfg.pinned.as_ref().map_or(0, Vec::len),
+            current.as_ref().map_or(0, Vec::len),
             entries.len(),
             windows.len(),
             self.cfg.windows_pins.as_ref().map_or(0, Vec::len)
         ));
-        if self.cfg.pinned.as_ref() != Some(&entries) {
+        if current.as_ref() != Some(&entries) {
             if let Err(e) = save_key("taskbar", "pinned", &toml_array(&entries)) {
                 log::debug(&format!("taskbar: {e}"));
             }
+            self.cfg.pinned = Some(entries.clone());
+            if !self.cfg.profiles.is_empty() {
+                let name = if self.cfg.profile.trim().is_empty() {
+                    self.cfg.profiles[0].name.clone()
+                } else {
+                    self.cfg.profile.clone()
+                };
+                let idx = self.cfg.profiles.iter().position(|p| p.name.eq_ignore_ascii_case(&name)).or(if self.cfg.profiles.is_empty() { None } else { Some(0) });
+                if let Some(idx) = idx {
+                    self.cfg.profiles[idx].pinned = entries.clone();
+                }
+                if let Err(e) = save_key("taskbar", "profiles", &pins::profiles_toml(&self.cfg.profiles)) {
+                    log::debug(&format!("taskbar: {e}"));
+                }
+            }
+        }
+        // `pinned` always mirrors what is shown, for slot lookups and older builds.
+        if self.cfg.pinned.as_ref() != Some(&entries) {
             self.cfg.pinned = Some(entries.clone());
         }
         // An empty read may be a failed one; keeping the old list then means
@@ -1127,7 +1165,28 @@ impl Host {
                 self.redraw_all();
                 self.look_again();
             }
-            Some(ShellEvent::Flash(w)) => self.update_tasks(|t| t.flash(w)),
+            Some(ShellEvent::Flash(w)) => {
+                let mut flashed = false;
+                self.update_tasks(|t| {
+                    flashed = t.flash(w);
+                    flashed
+                });
+                if flashed && self.cfg.unread_flash
+                    && let Some(_m) = crate::window::flashwatch::messenger_for_window(w)
+                {
+                    let ids: Vec<String> = self
+                        .tasks
+                        .groups()
+                        .into_iter()
+                        .find(|g| g.windows.contains(&w))
+                        .map(|g| self.app_ids(&g))
+                        .unwrap_or_default();
+                    for id in ids {
+                        self.badges.flash(&id);
+                    }
+                    self.redraw_all();
+                }
+            }
             Some(ShellEvent::Language) => {
                 // The front app may take its new language a moment later.
                 self.refresh_lang();

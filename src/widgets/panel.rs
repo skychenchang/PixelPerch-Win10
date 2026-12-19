@@ -9,8 +9,8 @@ use windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION;
 use super::drives::{self, Drive, LINE_H};
 use super::sky::{self, Sky};
 use super::timer::{self, State, Timer, left_text, now_ms};
-use super::weather::{self, DAYS, DayAhead, Report, Trouble, degrees, degrees_unit};
-use crate::config::{Rgba, TempUnit, Theme};
+use super::weather::{self, DAYS, DayAhead, Report, Request, Trouble, degrees, degrees_unit};
+use crate::config::{Rgba, TempUnit, Theme, WeatherSource};
 use crate::events::AppEvent;
 use crate::i18n::{tr, trf};
 use crate::layout::RectF;
@@ -48,9 +48,9 @@ const CARD_SIDE: f32 = 10.0;
 const CARD_SIDE_NARROW: f32 = 4.0;
 const DRIVES_HEAD: f32 = 22.0;
 const TICK_MS: u32 = 1000;
-const FRESH_MS: u64 = 30 * 60_000;
+const FRESH_MS: u64 = 15 * 60_000;
 /// After a failure, opening the tab again tries once more.
-const RETRY_MS: u64 = 20_000;
+const RETRY_MS: u64 = 2 * 60_000;
 /// The countdown ring at most; a narrow tile gets a smaller one.
 const RING: f32 = 104.0;
 const RING_W: f32 = 6.0;
@@ -66,6 +66,8 @@ const GLYPH_DONE: char = '\u{E73E}';
 pub enum WidgetAction {
     /// Type (another) place for the weather.
     EditPlace,
+    /// Go on to the next town from the settings (up to five).
+    NextCity,
     SwitchUnit,
     Start(u32),
     PauseOrGoOn,
@@ -78,6 +80,12 @@ pub enum WidgetAction {
 pub struct WidgetsPanel {
     /// The place from the settings, as typed.
     place: String,
+    /// All towns from the settings, and which one is shown.
+    cities: Vec<String>,
+    city_index: usize,
+    source: WeatherSource,
+    host: String,
+    auto_locate: bool,
     units: TempUnit,
     field: Field,
     editing: bool,
@@ -163,12 +171,23 @@ impl WidgetsPanel {
         Self::default()
     }
 
-    /// Follows the settings; another place makes the old report worthless.
+    /// Follows the settings; another place or service makes the old report worthless.
     fn follow(&mut self, ctx: &Ctx) {
         let w = &ctx.cfg.widgets;
         self.units = w.units;
-        if self.place != w.place.trim() {
+        let cities = w.cities();
+        let changed = self.place != w.place.trim()
+            || self.cities != cities
+            || self.source != w.source
+            || self.host != w.qweather_host
+            || self.auto_locate != w.auto_locate;
+        self.cities = cities;
+        self.source = w.source;
+        self.host = w.qweather_host.clone();
+        self.auto_locate = w.auto_locate;
+        if changed {
             self.place = w.place.trim().to_string();
+            self.city_index = 0;
             self.report = None;
             self.trouble = None;
             self.asked = None;
@@ -176,12 +195,18 @@ impl WidgetsPanel {
     }
 
     fn ask(&mut self, ctx: &Ctx) {
-        if self.place.is_empty() || !stale(self.asked, self.trouble.is_some(), now_ms()) {
+        if (self.place.is_empty() && !self.auto_locate) || !stale(self.asked, self.trouble.is_some(), now_ms()) {
             return;
         }
         self.asked = Some(now_ms());
         self.waiting = true;
-        weather::fetch(self.place.clone(), ctx.tx.clone());
+        let req = Request {
+            place: self.place.clone(),
+            source: self.source,
+            qweather_host: self.host.clone(),
+            auto_locate: self.auto_locate,
+        };
+        weather::fetch(req, ctx.tx.clone());
     }
 
     fn stop_editing(&mut self) {
@@ -202,6 +227,9 @@ impl WidgetsPanel {
     fn draw_report(&self, p: &mut Painter, r: RectF, w: &Report, theme: &Theme, hits: &mut Vec<HitRegion>) {
         let head = RectF { h: 18.0, w: r.w - 22.0, ..r };
         p.text(&w.place, head, &style(12.5, 600, theme.text));
+        if self.cities.len() > 1 {
+            hits.push(HitRegion { rect: head, action: Action::Widget(WidgetAction::NextCity), drag: false });
+        }
         let edit = RectF { x: r.x + r.w - 20.0, y: r.y - 2.0, w: 22.0, h: 22.0 };
         p.icon(GLYPH_EDIT, edit, 11.0, theme.subtext);
         hits.push(HitRegion { rect: edit, action: Action::Widget(WidgetAction::EditPlace), drag: false });
@@ -346,6 +374,8 @@ impl WidgetsPanel {
     fn save_place(&mut self, place: String, ctx: &Ctx) {
         match save_key("widgets", "place", &toml_string(&place)) {
             Ok(_) => {
+                self.cities = vec![place.clone()];
+                self.city_index = 0;
                 self.place = place;
                 self.report = None;
                 self.trouble = None;
@@ -388,6 +418,16 @@ impl Panel for WidgetsPanel {
                     self.field.text.clear();
                 }
                 self.field.focus(ctx.hwnd);
+            }
+            WidgetAction::NextCity => {
+                if self.cities.len() > 1 {
+                    self.city_index = (self.city_index + 1) % self.cities.len();
+                    self.place = self.cities[self.city_index].clone();
+                    self.report = None;
+                    self.trouble = None;
+                    self.asked = None;
+                    self.ask(ctx);
+                }
             }
             WidgetAction::SwitchUnit => {
                 let country = self.report.as_ref().map_or("", |r| r.country.as_str());
@@ -541,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn weather_is_asked_again_after_half_an_hour_or_sooner_after_a_failure() {
+    fn weather_is_asked_again_after_fifteen_minutes_or_sooner_after_a_failure() {
         assert!(stale(None, false, 0));
         assert!(!stale(Some(0), false, FRESH_MS - 1));
         assert!(stale(Some(0), false, FRESH_MS));
@@ -564,7 +604,7 @@ mod tests {
         use super::super::weather::DayAhead;
         let day = |n: u8, sky, high, low| DayAhead { day: crate::calendar::dates::Day { year: 2026, month: 12, day: n }, sky, high, low };
         let days = vec![day(7, Sky::Partly, 9.0, 3.0), day(8, Sky::Clear, 11.0, 2.0), day(9, Sky::Rain, 8.0, 5.0), day(10, Sky::Cloudy, 7.0, 4.0), day(11, Sky::Snow, 1.0, -3.0)];
-        let report = Report { place: "Lisbon".into(), country: "PT".into(), now: 8.0, feels: 6.0, sky: Sky::Partly, words: "Partly cloudy", is_day: true, days };
+        let report = Report { place: "Lisbon".into(), country: "PT".into(), now: 8.0, feels: 6.0, sky: Sky::Partly, words: "Partly cloudy", is_day: true, days, hourly: Vec::new() };
         let drive = |letter, free: &str, value| Drive { letter, free: free.into(), value };
         let mut w = WidgetsPanel { report: Some(report), place: "Lisbon".into(), ..WidgetsPanel::new() };
         w.drives = vec![drive('C', "182 GB", 0.62), drive('D', "640 GB", 0.34)];

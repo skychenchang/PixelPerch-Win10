@@ -422,8 +422,18 @@ Since then, work follows GitHub issues: each fix is its own commit naming the
 issue, the issue is closed with "coming in the next update", and releases
 gather several days of fixes.
 
-Latest release: 1.3.0 (2026-12-16), the most stable one so far, and about 2.9 MB
-instead of 5.2. New in it, and where it is:
+Latest release: 1.5.0 (2026-12-19). New in it, and where it is:
+
+- **Search**: pinyin full/initials (`search/pinyin.rs`), camel-case words, usage order (`search/usage.rs`), category filter and Ctrl+1..4 (`search/panel.rs`).
+- **Island**: size 80–140%, offsets, OLED pixel shift and drag-to-screen (`layout.rs`, `app.rs`), hidden from capture and rounded click-through region (`window/overlay.rs`), settings in `settings/model.rs`.
+- **Lyrics**: local cache then NetEase, QQ Music, LRCLIB (`music/lyrics_cache.rs`, `music/lyrics.rs`), single-flight with 15 s timeout.
+- **Weather**: nmc, Open-Meteo, QWeather behind `widgets/weather/`, up to five places, offline cache (`cache.rs`), sealed key and monthly budget (`qweather.rs`).
+- **Keep open and OTP**: shelf/clipboard/search pins; `otp.rs` masks and copies codes in notifications and clipboard, nothing logged.
+- **Dock**: profiles up to 6, folder stacks and Recycle Bin pin (`taskbar/stacks.rs`, `pins.rs`, `buttons.rs`).
+- **Unread and battery**: taskbar flash watcher (`window/flashwatch.rs`, `taskbar/badges.rs`), Bluetooth battery watch (`controls/bt_battery.rs`), resident metrics sampler (`taskbar/metrics.rs`).
+- **Calendar and todo**: local `.ics` import (`calendar/import.rs`), source dedupe (`calendar/feeds.rs`), lunar dates and solar terms (`calendar/lunar.rs`), todo daily/weekly repeat and rollover (`todo/mod.rs`), focus/water state (`widgets/focus.rs`).
+
+Earlier, 1.3.0 (2026-12-16), was about 2.9 MB instead of 5.2. New in it, and where it is:
 
 - **Opacity** (`[island] opacity`, 20 to 100): `Theme::with_opacity`. One the
   user chose skips the minimum `render::glass_tint` keeps when there is no blur.

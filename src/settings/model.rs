@@ -258,13 +258,18 @@ pub fn pages() -> Vec<Page> {
                         get: |c| if c.island.shape == Shape::Hanging { "hanging" } else { "floating" },
                     },
                 ),
-                row(k!("Closed width"), "", slider("island", "collapsed_w", 140.0, 320.0, 2.0, "", |c| c.island.collapsed_w)).apart(),
+                row(k!("Size"), k!("Scales the whole island"), slider("island", "scale", 80.0, 140.0, 5.0, "%", |c| c.island.scale.clamp(80.0, 140.0))).apart(),
+                row(k!("Closed width"), "", slider("island", "collapsed_w", 140.0, 320.0, 2.0, "", |c| c.island.collapsed_w)),
                 row(k!("Closed height"), "", slider("island", "collapsed_h", 26.0, 44.0, 1.0, "", |c| c.island.collapsed_h)),
                 row(k!("Open width"), "", slider("island", "expanded_w", OPEN_WIDTH_MIN, 800.0, 10.0, "", |c| c.island.expanded_w)),
                 row(k!("Open height"), "", slider("island", "expanded_h", 200.0, 400.0, 10.0, "", |c| c.island.expanded_h)),
+                row(k!("Sideways offset"), k!("Moves the island from the centre of the screen"), slider("island", "offset_x", -300.0, 300.0, 10.0, "", |c| c.island.offset_x.clamp(-300.0, 300.0))),
+                row(k!("Down offset"), k!("Floating shape only"), slider("island", "offset_y", -100.0, 100.0, 5.0, "", |c| c.island.offset_y.clamp(-100.0, 100.0))),
                 row(k!("Closed corners"), "", slider("island", "radius_collapsed", 4.0, 22.0, 1.0, "", |c| c.island.radius_collapsed)).apart(),
                 row(k!("Open corners"), "", slider("island", "radius_expanded", 12.0, 40.0, 1.0, "", |c| c.island.radius_expanded)),
                 row(k!("Gap from top"), k!("Floating shape only"), slider("island", "top_offset", 0.0, 24.0, 1.0, "", |c| c.island.top_offset)),
+                row(k!("Hide from screen capture"), k!("Keeps the island out of screenshots and recordings"), toggle("island", "hide_from_capture", |c| c.island.hide_from_capture)).apart(),
+                row(k!("OLED pixel shift"), k!("Slowly moves the closed island by a pixel or two to protect OLED screens"), toggle("island", "oled_shift", |c| c.island.oled_shift)),
             ],
         },
         Page {
@@ -514,6 +519,17 @@ pub fn pages() -> Vec<Page> {
                             get: |c| c.widgets.units.name(),
                         },
                     ),
+                    row(
+                        k!("Weather service"),
+                        k!("Where the Widgets tab gets its weather; nmc.cn is best in China"),
+                        Control::Choice {
+                            table: "widgets",
+                            key: "source",
+                            options: &[("nmc", "nmc.cn"), ("openmeteo", "Open-Meteo"), ("qweather", "QWeather")],
+                            get: |c| c.widgets.source.name(),
+                        },
+                    ),
+                    row(k!("Find my town by network"), k!("When no town is typed, guess it from the internet address"), toggle("widgets", "auto_locate", |c| c.widgets.auto_locate)),
                     row(k!("Task Manager rows"), k!("Apps listed in the Task Manager tab"), slider("taskmgr", "rows", 4.0, 12.0, 1.0, "", |c| c.taskmgr.rows as f32)).apart(),
                     row(
                         k!("Task Manager order"),
@@ -563,6 +579,7 @@ pub fn pages() -> Vec<Page> {
             rows: vec![
                 row(k!("Your calendars"), k!("Google Calendar, Outlook or Todoist, by their secret link"), Control::Calendars),
                 row(k!("A note before events"), k!("On the island, 10 minutes before each one starts"), toggle("calendar", "notes", |c| c.calendar.notes)),
+                row(k!("Lunar date and solar terms"), k!("The small line under the day"), toggle("calendar", "lunar", |c| c.calendar.lunar)),
             ],
         },
         Page {
@@ -708,7 +725,7 @@ mod tests {
     fn rows_are_grouped_into_cards() {
         assert_eq!(cards_of("General"), [0..7, 7..12, 12..15, 15..16]);
         // The theme cards stand alone; sizes and corners each have their own card.
-        assert_eq!(cards_of("Appearance"), [0..1, 1..5, 5..9, 9..12]);
+        assert_eq!(cards_of("Appearance"), [0..1, 1..5, 5..12, 12..15, 15..17]);
         let behaviour = cards_of("Behaviour");
         assert_eq!((behaviour.len(), behaviour[0].clone()), (1, 0..3));
         assert_eq!(cards_of("Data & about"), [0..1, 1..2]);

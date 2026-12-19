@@ -21,6 +21,7 @@ mod log;
 mod monitors;
 mod music;
 mod net;
+mod otp;
 mod panels;
 mod perf;
 mod settings;

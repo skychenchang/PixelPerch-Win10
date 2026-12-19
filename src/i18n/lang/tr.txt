@@ -735,3 +735,20 @@ Ctrl+Alt+H	Ctrl+Alt+H
 Add folder	Klasör ekle
 Icons per row	Satır başına simge
 How many app icons fit in a row; Auto follows the width	Bir satıra kaç uygulama simgesi sığacağı; Otomatik genişliğe uyar
+Copy code	Kodu kopyala
+Down offset	Aşağı kaydırma
+Empty the Recycle Bin?	Geri Dönüşüm Kutusu boşaltılsın mı?
+Find my town by network	Şehrimi ağdan bul
+Hide from screen capture	Ekran görüntüsünden gizle
+Keeps the island out of screenshots and recordings	Adayı ekran görüntüleri ve kayıtlardan uzak tutar
+Lunar date and solar terms	Ay takvimi tarihi ve güneş terimleri
+Moves the island from the centre of the screen	Adayı ekranın ortasından kaydırır
+OLED pixel shift	OLED piksel kaydırma
+Recycle Bin	Geri Dönüşüm Kutusu
+Scales the whole island	Tüm adayı ölçekler
+Sideways offset	Yana kaydırma
+Slowly moves the closed island by a pixel or two to protect OLED screens	OLED ekranları korumak için kapalı adayı yavaşça bir-iki piksel kaydırır
+The small line under the day	Günün altındaki küçük satır
+Weather service	Hava durumu servisi
+When no town is typed, guess it from the internet address	Şehir yazılmadıysa internet adresinden tahmin et
+Where the Widgets tab gets its weather; nmc.cn is best in China	Bileşenler sekmesinin havayı nereden aldığı; Çin'de en iyisi nmc.cn

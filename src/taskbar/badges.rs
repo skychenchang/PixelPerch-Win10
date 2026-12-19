@@ -13,6 +13,8 @@ const MAX_SHOWN: usize = 99;
 pub struct Badges {
     /// Notification id to (lowercase app id, already seen).
     items: HashMap<u32, (String, bool)>,
+    /// Unread marks from taskbar flashes of chat apps (lowercase app id -> count).
+    flashes: HashMap<String, usize>,
 }
 
 impl Badges {
@@ -34,10 +36,21 @@ impl Badges {
                 *seen = true;
             }
         }
+        self.flashes.retain(|app, _| !app_ids.contains(app));
+    }
+
+    /// One more unread mark from a chat app's flash.
+    pub fn flash(&mut self, app: &str) {
+        let key = app.to_lowercase();
+        if !key.is_empty() {
+            *self.flashes.entry(key).or_default() += 1;
+        }
     }
 
     pub fn count(&self, app_ids: &[String]) -> usize {
-        self.items.values().filter(|(app, seen)| !*seen && app_ids.contains(app)).count()
+        let notes = self.items.values().filter(|(app, seen)| !*seen && app_ids.contains(app)).count();
+        let flashes: usize = app_ids.iter().filter_map(|a| self.flashes.get(a)).sum();
+        notes + flashes
     }
 }
 
@@ -114,6 +127,17 @@ mod tests {
         changed.title = "Updated".into();
         b.update(&[changed]);
         assert_eq!(b.count(&["mail".into()]), 0);
+    }
+
+    #[test]
+    fn flashes_count_as_unread_until_the_app_is_opened() {
+        let mut b = Badges::default();
+        let chat = ["wechat".to_string()];
+        b.flash("WeChat");
+        b.flash("wechat");
+        assert_eq!(b.count(&chat), 2);
+        b.saw(&chat);
+        assert_eq!(b.count(&chat), 0);
     }
 
     #[test]

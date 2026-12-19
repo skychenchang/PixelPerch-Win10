@@ -108,8 +108,8 @@ in **Settings, General**.
 
 | | |
 |---|---|
-| **Music**: whatever plays on your PC, with a seek bar, volume and, if you like, synced lyrics. The closed island can show the time beside the music.<br>![Music](docs/pictures/music.png) | **Search** (Alt+Space): apps, settings and files. With nothing typed, the last 10 things you opened.<br>![Search](docs/pictures/search.png) |
-| **AI**: ChatGPT, Claude, Gemini and others, one click away in your browser.<br>![AI](docs/pictures/ai.png) | **Calendar**: the month, and reminders. Write "call mum 6pm", and the island tells you then.<br>![Calendar](docs/pictures/calendar.png) |
+| **Music**: whatever plays on your PC, with a seek bar, volume and, if you like, synced lyrics (from a local cache, NetEase, QQ Music or LRCLIB). The closed island can show the time beside the music.<br>![Music](docs/pictures/music.png) | **Search** (Alt+Space): apps, settings and files. Pinyin (full or initials) and camel-case words match too, and the things you open most come first. Ctrl+1 to Ctrl+4 filter All, Apps, Settings and Files. With nothing typed, the last 10 things you opened.<br>![Search](docs/pictures/search.png) |
+| **AI**: ChatGPT, Claude, Gemini and others, one click away in your browser.<br>![AI](docs/pictures/ai.png) | **Calendar**: the month, lunar dates and solar terms, reminders and events. Local `.ics` files can be added beside Google Calendar, Outlook and Todoist. Write "call mum 6pm", and the island tells you then.<br>![Calendar](docs/pictures/calendar.png) |
 | **Apps**: a launcher of your own. Add any program or Start Menu app, add a whole folder of shortcuts at once, drag apps together into a folder (click its name or pencil to rename), drag tiles to sort them, search added or installed apps (fuzzy, with keyboard navigation and arrow keys/Enter/Esc). Icons adapt to the panel like the AI tab; set icons per row in Settings and toggle desktop icons right from the tab. | |
 | **Notes**: write something down. It is saved by itself.<br>![Notes](docs/pictures/notes.png) | **File shelf**: drop files on the island, go to another folder or app, and drag them out again.<br>![File shelf](docs/pictures/shelf.png) |
 | **Widgets**: weather, your drives and a timer.<br>![Widgets](docs/pictures/widgets.png) | **Wallpapers**: sections such as Calm, Nature and Space, cut to your screen. "Daily" brings a new one every day.<br>![Wallpapers](docs/pictures/wallpapers.png) |
@@ -117,7 +117,11 @@ in **Settings, General**.
 | **Screen time**: how long you used each app, today and in the last 7 days.<br>![Screen time](docs/pictures/screentime.png) | **Clipboard**: what you copied, to paste, pin, search or drag out.<br>![Clipboard](docs/pictures/clipboard.png) |
 | **Notifications**: the same ones as in Windows' notification centre. A small count on the closed island says how many are new; click one to open its app, or swipe it aside.<br>![Notifications](docs/pictures/notifications.png) | **Quick Controls**: volume, brightness, Wi-Fi, Bluetooth, night light and more.<br>![Quick Controls](docs/pictures/controls.png) |
 
-**Todo**: tasks to tick off. Write "pay rent friday" and it gets that day; overdue ones turn red, and done ones fold away under "3 done".
+**Todo**: tasks to tick off. Write "pay rent friday" and it gets that day; add "every day" or "every week" and a task repeats on its next turn. Overdue ones turn red, and done ones fold away under "3 done".
+
+**Kept open**: the shelf, clipboard and search have a pin at the top so the island stays open while you work. One-time codes in notifications and copied text are masked on screen and can be copied with one click, without being logged.
+
+**Island size and screens**: in **Settings, Appearance** the island can be scaled from 80% to 140%, moved sideways or down, hidden from screenshots and recordings, and shifted a pixel or two every few minutes to protect OLED screens. Drag the closed clock to another screen to move it there.
 
 **Popups**: volume, brightness, microphone, Caps Lock, Bluetooth devices,
 reminders and new notifications show in the island for a moment. A Wi-Fi
@@ -221,6 +225,8 @@ Off at first. Switch it on in **Settings, Taskbar**, and it takes the place of
 Windows' taskbar:
 
 - your pinned apps, running apps, and live previews of their windows
+- pinned folders that open as a small stack, and the Recycle Bin as a special pin (right-click to empty it)
+- dock profiles in **Settings, Taskbar** (up to 6), each with its own pins; old pins move to a "Default" profile
 - tray icons (on the main screen or on every one), battery, microphone, and a
   clock if you want one
 - unread notifications counted on the apps
@@ -277,9 +283,9 @@ files is sent.
 | Service | When | What it gets |
 |---|---|---|
 | GitHub | only with the setup file's copy: every ten minutes, with "Look for updates" on | a request for the newest version |
-| China Meteorological Administration (nmc.cn) | in the Widgets tab, once you typed a place | that place |
+| China Meteorological Administration (nmc.cn), Open-Meteo, QWeather (only if you choose it) | in the Widgets tab, once you typed a place or turned on finding your town by network | that place (and for QWeather, your own sealed key) |
 | Wallhaven, Picsum, Bing | in the Wallpapers tab, and once a day with "Daily" on | the section you look at |
-| LRCLIB | while music plays, with "Synced lyrics" on (off at first) | the song's title and artist |
+| LRCLIB, NetEase, QQ Music | while music plays, with "Synced lyrics" on (off at first) | the song's title and artist |
 | Your calendar's service (Google Calendar, Outlook, Todoist) | every half hour, once you pasted its link in Settings, Calendar | a request for that calendar, by its link |
 | Google | only when you pick "Search the web for …" | the words you typed |
 
@@ -300,6 +306,10 @@ the Store has a folder of its own, which **Settings, Data & about** opens.
 | Screenshots, until you delete them | `screenshots\` |
 | Wallpapers you picked, and a copy of your own one | `wallpapers\` |
 | The last things opened from Search | `search.json` |
+| Which results you open most, for Search order | `search-usage.json` |
+| Cached lyrics, and days a song had none | `lyrics\` |
+| Cached weather and town lookup | `weather-cache.json`, `weather-locate.json` |
+| QWeather key (sealed for your Windows account) and this month's count | `qweather.key`, `qweather-budget.json` |
 | Notes | `notes.json` |
 | Reminders, until a week after their time | `reminders.json` |
 | The links of the calendars you follow, always encrypted (their events are not kept) | `calendars.json` |

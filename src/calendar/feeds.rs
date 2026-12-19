@@ -4,6 +4,7 @@
 //! events fetched every half hour and kept in memory only.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::dates::Day;
 use super::ics::{self, Event};
+use super::import;
 use super::remind;
 use super::words::DAY_MIN;
 use crate::clipboard::secret;
@@ -107,8 +109,40 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State { loaded: false, feeds: Vec::new(), events: Vec::new(), check: Check::Idle });
+/// Local `.ics` files from the settings (`[calendar] local`), read as feeds.
+static LOCAL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The most local files taken.
+const MOST_LOCAL: usize = 8;
 /// Whether a note comes before events (`[calendar] notes`).
 static NOTES: AtomicBool = AtomicBool::new(true);
+
+/// The local `.ics` files to show beside the followed calendars.
+pub fn set_local_files(files: Vec<String>) {
+    let mut clean: Vec<String> = Vec::new();
+    for f in files {
+        let f = f.trim().to_string();
+        if !f.is_empty() && !clean.iter().any(|x| x.eq_ignore_ascii_case(&f)) {
+            clean.push(f);
+            if clean.len() == MOST_LOCAL {
+                break;
+            }
+        }
+    }
+    {
+        let mut kept = LOCAL.lock().unwrap_or_else(|e| e.into_inner());
+        if *kept == clean {
+            return;
+        }
+        *kept = clean;
+    }
+    {
+        let mut s = state();
+        s.loaded = false;
+        s.feeds.clear();
+        s.events.clear();
+    }
+    wake();
+}
 
 pub fn set_notes(on: bool) {
     NOTES.store(on, Ordering::Relaxed);
@@ -122,6 +156,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if !s.loaded {
         s.feeds = load();
+        s.events.clear();
         s.loaded = true;
     }
     s
@@ -146,17 +181,26 @@ pub fn start(tx: EventSender) {
 
 fn load() -> Vec<Feed> {
     let kept: Vec<Kept> = kept::load(&file());
-    kept.into_iter()
+    let mut feeds: Vec<Feed> = kept
+        .into_iter()
         .filter_map(|k| {
             let link = secret::unseal(&k.link)?;
             Some(Feed { id: new_id(), name: k.name, link, colour: COLOURS[k.colour % COLOURS.len()], colour_index: k.colour, count: None })
         })
-        .collect()
+        .collect();
+    let local = LOCAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for path in local {
+        let colour_index = free_colour(&feeds);
+        let name = import::name_of(&path);
+        feeds.push(Feed { id: new_id(), name, link: format!("local:{path}"), colour: COLOURS[colour_index], colour_index, count: None });
+    }
+    feeds
 }
 
 fn save(feeds: &[Feed]) {
     let kept: Vec<Kept> = feeds
         .iter()
+        .filter(|f| !f.link.starts_with("local:"))
         .filter_map(|f| {
             let link = secret::seal(&f.link);
             if link.is_none() {
@@ -219,10 +263,14 @@ fn local(t: chrono::DateTime<chrono::Utc>) -> chrono::NaiveDateTime {
 
 /// The calendar behind `link`: `Err` with why not.
 fn fetch(link: &str) -> Result<(Option<String>, Vec<Event>), Check> {
+    let (from, to) = window();
+    if let Some(path) = link.strip_prefix("local:") {
+        let (name, events) = import::read_file(path, from, to, &local).map_err(|_| Check::NotCalendar)?;
+        return Ok((Some(name), events));
+    }
     let net = Net::new().map_err(|_| Check::NoAnswer)?;
     let bytes = net.bytes_up_to(link, MOST_BYTES).map_err(|_| Check::NoAnswer)?.ok_or(Check::NoAnswer)?;
     let text = String::from_utf8_lossy(&bytes);
-    let (from, to) = window();
     let events = ics::read(&text, from, to, &local).ok_or(Check::NotCalendar)?;
     Ok((ics::name(&text), events))
 }
@@ -271,7 +319,7 @@ fn room_for(feeds: &[Feed], link: &str) -> Result<(), Check> {
     if feeds.iter().any(|f| f.link == link) {
         return Err(Check::Already);
     }
-    if feeds.len() >= MOST_FEEDS {
+    if feeds.iter().filter(|f| !f.link.starts_with("local:")).count() >= MOST_FEEDS {
         return Err(Check::TooMany);
     }
     Ok(())
@@ -354,6 +402,11 @@ pub fn add(text: &str) {
 /// Stops following calendar `i`; its link is forgotten.
 pub fn remove(i: usize) {
     let mut s = state();
+    // Local files are listed in the settings; removing here only forgets them
+    // until the next reload, so it is left to the settings.
+    if s.feeds.get(i).is_some_and(|f| f.link.starts_with("local:")) {
+        return;
+    }
     if !drop_feed(&mut s, i) {
         return;
     }
@@ -382,9 +435,17 @@ fn touches(start: i64, end: i64, d: Day) -> bool {
 pub fn on(d: Day) -> Vec<(Rgba, Event)> {
     let s = state();
     let colour = |id: u64| s.feeds.iter().find(|f| f.id == id).map_or(COLOURS[0], |f| f.colour);
-    let mut out: Vec<(Rgba, Event)> = s.events.iter().filter(|(_, e)| touches(e.start, e.end, d)).map(|(id, e)| (colour(*id), e.clone())).collect();
-    out.sort_by_key(|(_, e)| (!e.all_day, e.start));
-    out
+    let all: Vec<(Rgba, Event)> = s.events.iter().filter(|(_, e)| touches(e.start, e.end, d)).map(|(id, e)| (colour(*id), e.clone())).collect();
+    dedupe(all)
+}
+
+/// The same event in two calendars (a holiday feed and a local file, say)
+/// shows once; the first source keeps its colour.
+fn dedupe(mut events: Vec<(Rgba, Event)>) -> Vec<(Rgba, Event)> {
+    let mut seen: HashSet<(i64, i64, bool, Arc<str>)> = HashSet::new();
+    events.retain(|(_, e)| seen.insert((e.start, e.end, e.all_day, e.title.clone())));
+    events.sort_by_key(|(_, e)| (!e.all_day, e.start));
+    events
 }
 
 /// The colours of the calendars with events on day `d`, once each.
@@ -452,6 +513,16 @@ mod tests {
         assert!(due(&events, 1000, &noted).is_empty(), "noted once");
         let later: Vec<i64> = due(&events, 1001, &noted).iter().map(|e| e.start).collect();
         assert_eq!(later, [1011], "now 10 minutes away");
+    }
+
+    #[test]
+    fn the_same_event_from_two_sources_shows_once() {
+        let a = Rgba(1, 2, 3, 255);
+        let b = Rgba(4, 5, 6, 255);
+        let e = |start: i64, title: &str, all_day: bool| Event { title: title.into(), start, end: start + 60, all_day };
+        let out = dedupe(vec![(a, e(10, "Trip", true)), (b, e(10, "Trip", true)), (b, e(20, "Trip", true)), (b, e(10, "Other", true))]);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].0, a, "the first source's colour stays");
     }
 
     #[test]

@@ -43,6 +43,8 @@ pub enum NotifAction {
     Mute(u32),
     /// Get the identity Windows asks for.
     SetUp,
+    /// Copy the one-time code found in this notification.
+    CopyOtp(u32),
 }
 
 /// Where the panel stands with Windows.
@@ -248,12 +250,26 @@ impl NotifPanel {
         let x = pic.x + pic.w + 10.0;
         let w = r.x + r.w - 94.0 - x;
         let title = TextStyle { size: 12.5, weight: 700, color: theme.text, ..TextStyle::default() };
-        p.text(&it.title, RectF { x, y: r.y + 8.0, w, h: 18.0 }, &title);
+        let raw = format!("{}\n{}", it.title, it.body);
+        let otp = crate::otp::detect(&raw);
+        let shown_title = if otp.is_some() { crate::otp::mask(&it.title) } else { it.title.clone() };
+        p.text(&shown_title, RectF { x, y: r.y + 8.0, w, h: 18.0 }, &title);
         let body = TextStyle { size: 12.0, color: theme.subtext, ..TextStyle::default() };
         let line = it.body.lines().next().unwrap_or("");
-        p.text(line, RectF { x, y: r.y + 28.0, w, h: 18.0 }, &body);
+        let shown_line = if otp.is_some() { crate::otp::mask(line) } else { line.to_string() };
+        p.text(&shown_line, RectF { x, y: r.y + 28.0, w, h: 18.0 }, &body);
         let age = TextStyle { size: 11.0, color: theme.subtext, align: Align::Right, ..TextStyle::default() };
         p.text(&relative_time(now, it.at_ms), RectF { x: r.x + r.w - 94.0, y: r.y + 8.0, w: 30.0, h: 18.0 }, &age);
+        if otp.is_some() {
+            // The code is hidden in the words; one click copies it.
+            let label = tr("Copy code");
+            let bs = TextStyle { size: 9.5, weight: 700, color: theme.accent, align: Align::Center, ..TextStyle::default() };
+            let bw = p.text_width(label, &bs).ceil() + 14.0;
+            let b = RectF { x: r.x + r.w - bw - 6.0, y: r.y + 30.0, w: bw, h: 18.0 };
+            p.round_rect(b, 9.0, Rgba(theme.accent.0, theme.accent.1, theme.accent.2, 0x2E));
+            p.text(label, b, &bs);
+            hits.push(HitRegion { rect: b, action: Action::Notif(NotifAction::CopyOtp(it.id)), drag: false });
+        }
         let [mute, close] = card_buttons(r);
         p.icon(GLYPH_MUTE, mute, 11.0, theme.subtext);
         hits.push(HitRegion { rect: mute, action: Action::Notif(NotifAction::Mute(it.id)), drag: false });
@@ -331,7 +347,7 @@ impl Panel for NotifPanel {
         }
         p.pop_clip();
         // Rows scrolled out of view must not take clicks.
-        hits.retain(|h| !matches!(h.action, Action::Notif(NotifAction::Open(_) | NotifAction::Dismiss(_) | NotifAction::Mute(_)))
+        hits.retain(|h| !matches!(h.action, Action::Notif(NotifAction::Open(_) | NotifAction::Dismiss(_) | NotifAction::Mute(_) | NotifAction::CopyOtp(_)))
             || (h.rect.y + h.rect.h > list.y && h.rect.y < list.y + list.h));
     }
 
@@ -340,6 +356,13 @@ impl Panel for NotifPanel {
         match *a {
             NotifAction::Open(id) => self.open(id),
             NotifAction::Dismiss(id) => self.dismiss(id),
+            NotifAction::CopyOtp(id) => {
+                let Some(it) = self.store.items.iter().find(|i| i.id == id) else { return false };
+                let Some(code) = crate::otp::detect(&format!("{}\n{}", it.title, it.body)) else { return false };
+                if let Err(e) = crate::clipboard::watch::write(ctx.hwnd, crate::clipboard::watch::Payload::Text(&code)) {
+                    crate::log::debug(&format!("copying the code failed: {e}"));
+                }
+            }
             NotifAction::Mute(id) => {
                 let Some(app) = self.store.items.iter().find(|i| i.id == id).map(|i| i.app.clone()) else { return false };
                 let list = muted_with(&ctx.cfg.notifications.muted_apps, &app);

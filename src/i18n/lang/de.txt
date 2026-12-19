@@ -735,3 +735,20 @@ Ctrl+Alt+H	Ctrl+Alt+H
 Add folder	Ordner hinzufügen
 Icons per row	Symbole pro Zeile
 How many app icons fit in a row; Auto follows the width	Wie viele App-Symbole in eine Zeile passen; Automatisch folgt der Breite
+Copy code	Code kopieren
+Down offset	Versatz nach unten
+Empty the Recycle Bin?	Papierkorb leeren?
+Find my town by network	Ort über das Netzwerk ermitteln
+Hide from screen capture	Vor Bildschirmaufnahmen verbergen
+Keeps the island out of screenshots and recordings	Hält die Insel aus Screenshots und Aufnahmen heraus
+Lunar date and solar terms	Monddatum und Sonnenbegriffe
+Moves the island from the centre of the screen	Verschiebt die Insel aus der Bildschirmmitte
+OLED pixel shift	OLED-Pixelverschiebung
+Recycle Bin	Papierkorb
+Scales the whole island	Skaliert die ganze Insel
+Sideways offset	Seitlicher Versatz
+Slowly moves the closed island by a pixel or two to protect OLED screens	Verschiebt die geschlossene Insel langsam um ein bis zwei Pixel, um OLED-Bildschirme zu schonen
+The small line under the day	Die kleine Zeile unter dem Tag
+Weather service	Wetterdienst
+When no town is typed, guess it from the internet address	Wenn kein Ort eingegeben ist, ihn über die Internetadresse erraten
+Where the Widgets tab gets its weather; nmc.cn is best in China	Woher der Widgets-Tab sein Wetter bezieht; nmc.cn ist in China am besten

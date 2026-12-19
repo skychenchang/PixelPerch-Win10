@@ -7,10 +7,12 @@
 use std::cell::Cell;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW, LoadCursorW,
-    DestroyWindow, ENDSESSION_CLOSEAPP, MA_NOACTIVATE, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_MOUSEACTIVATE, WNDCLASSEXW,
+    DestroyWindow, ENDSESSION_CLOSEAPP, MA_NOACTIVATE, PostQuitMessage, RegisterClassExW, SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_MOUSEACTIVATE, WNDCLASSEXW,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_EX_LAYERED, WS_EX_TRANSPARENT,
     GWL_EXSTYLE, LWA_ALPHA, SetLayeredWindowAttributes,
 };
@@ -18,6 +20,7 @@ use windows::core::{PCWSTR, Result, w};
 
 use crate::app::App;
 use crate::events::{WM_APP_EVENT, WM_APP_QUIT};
+use crate::layout::RectI;
 
 pub const CLASS_NAME: PCWSTR = w!("PixelPerchOverlay");
 
@@ -158,6 +161,38 @@ pub fn set_click_through(hwnd: HWND, on: bool) {
         let new = if on { ex | t } else { ex & !t };
         if new != ex {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
+        }
+    }
+}
+
+/// Keeps the island out of screenshots and recordings. Windows 10 2004
+/// (build 19041) is the floor for `WDA_EXCLUDEFROMCAPTURE`; older builds
+/// ignore it.
+pub fn set_capture_hidden(hwnd: HWND, on: bool) {
+    if crate::support::windows_build() < 19041 {
+        return;
+    }
+    let affinity = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, affinity) } {
+        crate::log::debug(&format!("hiding from capture failed: {e}"));
+    }
+}
+
+/// Clicks on the transparent margins and corners of the window pass through
+/// to what is underneath: the region is the island's rounded rectangle in
+/// window pixels. `None` clears it (closed island, which is click-through).
+pub fn set_region(hwnd: HWND, rect: Option<RectI>, radius: i32) {
+    unsafe {
+        match rect {
+            Some(r) => {
+                let rgn = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, (radius * 2).max(1), (radius * 2).max(1));
+                if !rgn.0.is_null() {
+                    let _ = SetWindowRgn(hwnd, Some(rgn), true);
+                }
+            }
+            None => {
+                let _ = SetWindowRgn(hwnd, None, true);
+            }
         }
     }
 }

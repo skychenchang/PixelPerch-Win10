@@ -57,6 +57,8 @@ const HOVER_ALPHA: u8 = 0x24;
 pub enum FlyoutKind {
     /// The windows of the app with this group key.
     Windows(String),
+    /// What is inside a pinned folder, by its path.
+    Stack(String),
     Menu(MenuOf),
     TrayOverflow,
 }
