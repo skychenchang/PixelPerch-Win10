@@ -28,7 +28,7 @@ use windows::Win32::System::Power::{
     HPOWERNOTIFY, POWERBROADCAST_SETTING, RegisterPowerSettingNotification, UnregisterPowerSettingNotification,
 };
 use windows::Win32::System::SystemServices::GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL, VK_LWIN, VK_RWIN};
 use windows::Win32::UI::Input::{
     GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE,
     RIM_TYPEKEYBOARD, RegisterRawInputDevices,
@@ -197,6 +197,38 @@ pub fn caps_lock_from_raw_input(lparam: LPARAM) -> Option<bool> {
         }
         Some(GetKeyState(VK_CAPITAL.0 as i32) & 1 == 1)
     }
+}
+
+/// From `WM_INPUT`: whether a key-up may have completed a Windows
+/// language-switch chord. A single event gives the dock a bounded re-read
+/// without a continuously running language timer.
+pub fn language_chord_released(lparam: LPARAM) -> bool {
+    unsafe {
+        let mut raw = RAWINPUT::default();
+        let mut size = size_of::<RAWINPUT>() as u32;
+        let got = GetRawInputData(
+            HRAWINPUT(lparam.0 as *mut _),
+            RID_INPUT,
+            Some(&mut raw as *mut _ as *mut _),
+            &mut size,
+            size_of::<RAWINPUTHEADER>() as u32,
+        );
+        if got == u32::MAX || raw.header.dwType != RIM_TYPEKEYBOARD.0 {
+            return false;
+        }
+        let kb = raw.data.keyboard;
+        if (kb.Flags as u32 & RI_KEY_BREAK) == 0 {
+            return false;
+        }
+        // Win+Space, Alt+Shift and Ctrl+Shift are Windows' documented
+        // language/keyboard shortcuts. Raw input exposes every key-up, so
+        // this is the only trigger needed; no per-key state is tracked.
+        is_language_chord_key(kb.VKey)
+    }
+}
+
+fn is_language_chord_key(vk: u16) -> bool {
+    matches!(vk, 0x20 | 0xA0 | 0xA1 | 0xA2 | 0xA3 | 0xA4 | 0xA5 | 0xA6 | 0xA7) || vk == VK_LWIN.0 || vk == VK_RWIN.0
 }
 
 // ----------------------------------------------------------- brightness
@@ -443,5 +475,20 @@ mod wifi_tests {
         // Windows hides the name when Location is off for apps.
         assert_eq!(wifi_reading(true, None, "Wi-Fi"), Some("Wi-Fi".to_string()));
         assert_eq!(wifi_reading(true, Some(String::new()), "Wi-Fi"), Some("Wi-Fi".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::is_language_chord_key;
+
+    #[test]
+    fn only_keys_used_by_windows_language_chords_trigger_a_recheck() {
+        for k in [0x20, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0x5B, 0x5C] {
+            assert!(is_language_chord_key(k), "{k:#x}");
+        }
+        for k in [0x08, 0x0D, 0x10, 0x11, 0x12, 0x41, 0xBA] {
+            assert!(!is_language_chord_key(k), "{k:#x}");
+        }
     }
 }

@@ -221,6 +221,8 @@ pub struct App {
     /// The first brightness broadcast after registering is the current value.
     brightness_primed: bool,
     caps_registered: bool,
+    /// Raw keyboard is registered for Caps Lock or the language-switch chord.
+    lang_raw_registered: bool,
     hotkeys: Hotkeys,
     refused: Refused,
     preview: Option<Preview>,
@@ -531,6 +533,7 @@ impl App {
             brightness: None,
             brightness_primed: false,
             caps_registered: false,
+            lang_raw_registered: false,
             hotkeys: Hotkeys::default(),
             refused: Refused::default(),
             preview: None,
@@ -589,12 +592,15 @@ impl App {
         } else {
             self.audio = None;
         }
-        if p.caps_lock != self.caps_registered {
-            if p.caps_lock {
+        let need_raw = p.caps_lock || (t.language && t.enabled);
+        if need_raw != self.caps_registered || need_raw != self.lang_raw_registered {
+            if need_raw {
                 self.caps_registered = sources::register_caps_lock(hwnd).is_ok();
+                self.lang_raw_registered = self.caps_registered;
             } else {
                 sources::unregister_caps_lock();
                 self.caps_registered = false;
+                self.lang_raw_registered = false;
             }
         }
         if p.brightness && self.brightness.is_none() {
@@ -2566,6 +2572,9 @@ impl App {
             WM_INPUT => {
                 if let Some(on) = sources::caps_lock_from_raw_input(lparam) {
                     self.on_event(AppEvent::CapsLock(on));
+                }
+                if sources::language_chord_released(lparam) {
+                    taskbar::on_language_chord();
                 }
                 // DefWindowProc must still run for WM_INPUT cleanup.
                 None

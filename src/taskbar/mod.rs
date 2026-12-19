@@ -104,8 +104,12 @@ const TIMER_LOOK: usize = 8;
 const TIMER_SPACE: usize = 9;
 /// Looks for tray icons of an ended app (peekbar has 6 and 10).
 const TIMER_DEAD: usize = 11;
-/// A look at the keyboard language after switching it from the dock.
+/// Follow-up looks at the keyboard language after a switch.
 const TIMER_LANG: usize = 12;
+/// A re-read after the Windows language-switch chord has been released.
+const TIMER_LANG_WATCH: usize = 13;
+#[derive(Clone, Copy, Default)]
+struct LangFollowUps { due: u8 }
 /// The network button's speed, read again each second while it shows.
 const TIMER_NET: usize = 14;
 const NET_MS: u32 = 1000;
@@ -113,7 +117,7 @@ const NET_MS: u32 = 1000;
 const TIMER_NET_LIVE: usize = 16;
 /// On the "^" flyout: looks whether an icon's menu is still open.
 const TIMER_TRAY_MENU: usize = 17;
-const LANG_MS: u32 = 300;
+const LANG_MS: u32 = 80;
 const DEAD_MS: u32 = 1000;
 /// How many looks: a big app can take a few seconds to end.
 const DEAD_LOOKS: u32 = 4;
@@ -158,6 +162,8 @@ fn same_bars(a: &TaskbarCfg, b: &TaskbarCfg) -> bool {
 enum Deferred {
     Sync(Box<Config>, RenderDevice, EventSender),
     Foreground,
+    /// A key-up may have completed a language-switch chord.
+    Language,
     Displays,
     Shutdown,
     Clock,
@@ -327,6 +333,8 @@ struct Host {
     over: drop::DragOver,
     /// Win+1 to 9, while ours replaces Windows' taskbar.
     number_keys: Option<numkeys::NumberKeys>,
+    /// A Windows language switch was just pressed; re-read after release.
+    lang_followups: LangFollowUps,
 }
 
 /// Runs `f` on the host unless it is already running; `None` when busy.
@@ -352,6 +360,7 @@ fn run(job: Deferred) {
     enter(|slot| match job {
         Deferred::Sync(cfg, dev, tx) => sync_slot(slot, &cfg, &dev, &tx),
         Deferred::Foreground => slot.iter_mut().for_each(Host::on_foreground),
+        Deferred::Language => slot.iter_mut().for_each(Host::on_lang_chord_up),
         Deferred::Displays => slot.iter_mut().for_each(Host::on_displays_changed),
         Deferred::Shutdown => drop(slot.take()),
         Deferred::Clock => slot.iter_mut().for_each(Host::tick),
@@ -390,7 +399,7 @@ fn sync_slot(slot: &mut Option<Host>, cfg: &Config, dev: &RenderDevice, tx: &Eve
             h.load_pins();
         }
         h.set_theme(cfg.active_theme());
-        h.lang = shown_lang(h.cfg.language);
+        h.lang = shown_lang(language_enabled(h.cfg.language, h.cfg.enabled));
         h.refresh_tray();
         if h.flyout.as_ref().is_some_and(|f| f.flyout.kind == flyout::FlyoutKind::TrayOverflow && !h.bar_has_tray(f.bar)) {
             h.close_flyout();
@@ -425,6 +434,12 @@ pub fn on_event(e: &AppEvent) {
         }
         _ => {}
     }
+}
+
+/// A key-up may have completed Windows' language-switch shortcut. The dock
+/// checks the language twice and then stops checking.
+pub fn on_language_chord() {
+    run(Deferred::Language);
 }
 
 /// The foreground window changed.
@@ -536,7 +551,7 @@ impl Host {
             hover: None,
             mic: mic_muted(),
             sound: speaker(),
-            lang: shown_lang(cfg.taskbar.language),
+            lang: shown_lang(language_enabled(cfg.taskbar.language, cfg.taskbar.enabled)),
             battery: crate::controls::system::battery(),
             quick_was_open: false,
             search_was_open: false,
@@ -565,6 +580,7 @@ impl Host {
             flyout_press: None,
             over: drop::DragOver::default(),
             number_keys: None,
+            lang_followups: LangFollowUps::default(),
         };
         if mode == Mode::Real {
             // The watchdog first: from the moment Windows' bar is hidden,
@@ -813,6 +829,34 @@ impl Host {
         }
     }
 
+    /// Windows can change the foreground language after the key-up. Check
+    /// twice more rather than polling forever; every stray key-up only
+    /// restarts the short follow-up.
+    fn on_lang_chord_up(&mut self) {
+        self.lang_followups = LangFollowUps { due: 2 };
+        // The shortcut has usually switched by the time its key is released.
+        self.refresh_lang();
+        if let Some(b) = self.bars.first() {
+            unsafe {
+                SetTimer(Some(b.hwnd), TIMER_LANG_WATCH, LANG_MS, None);
+            }
+        }
+    }
+
+    fn on_lang_watch_timer(&mut self, hwnd: HWND) {
+        let Some(wait) = lang_followup_delay(self.lang_followups.due) else {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), TIMER_LANG_WATCH);
+            }
+            return;
+        };
+        unsafe {
+            SetTimer(Some(hwnd), TIMER_LANG_WATCH, wait, None);
+        }
+        self.lang_followups.due -= 1;
+        self.refresh_lang();
+    }
+
     /// Battery and power source changes, reported to the first bar.
     fn watch_power(&mut self) {
         self.unwatch_power();
@@ -872,7 +916,7 @@ impl Host {
 
     /// The keyboard language may have changed: draw it again if so.
     fn refresh_lang(&mut self) {
-        let now = shown_lang(self.cfg.language);
+        let now = shown_lang(language_enabled(self.cfg.language, self.cfg.enabled));
         if now != self.lang {
             self.lang = now;
             self.redraw_all();
@@ -883,7 +927,7 @@ impl Host {
         // Explorer may have taken its strip back without a word.
         self.keep_space();
         self.battery = crate::controls::system::battery();
-        self.lang = shown_lang(self.cfg.language);
+        self.lang = shown_lang(language_enabled(self.cfg.language, self.cfg.enabled));
         // Signal bars change without a word from Windows.
         self.net = net::link();
         self.redraw_all();
@@ -1182,15 +1226,7 @@ impl Host {
                     self.redraw_all();
                 }
             }
-            Some(ShellEvent::Language) => {
-                // The front app may take its new language a moment later.
-                self.refresh_lang();
-                if let Some(b) = self.bars.first() {
-                    unsafe {
-                        SetTimer(Some(b.hwnd), TIMER_LANG, LANG_MS, None);
-                    }
-                }
-            }
+            Some(ShellEvent::Language) => self.on_lang_chord_up(),
             None => {}
         }
     }
@@ -1291,6 +1327,7 @@ impl Host {
                 }
                 self.refresh_lang();
             }
+            WM_TIMER if wp.0 == TIMER_LANG_WATCH => self.on_lang_watch_timer(hwnd),
             WM_TIMER if wp.0 == TIMER_SPACE => {
                 unsafe {
                     let _ = KillTimer(Some(hwnd), TIMER_SPACE);
@@ -1438,6 +1475,15 @@ fn shown_lang(on: bool) -> Option<lang::LangLabel> {
     lang::worth_showing(on, lang::layouts()).then(lang::current).flatten()
 }
 
+fn language_enabled(show: bool, enabled: bool) -> bool {
+    show && enabled
+}
+
+/// The next bounded follow-up wait, or `None` once both checks are done.
+fn lang_followup_delay(due: u8) -> Option<u32> {
+    (due > 0).then_some(LANG_MS)
+}
+
 fn click(h: BarHit, tx: &EventSender, battery: BatteryOpens, quick_was_open: bool) {
     let win = VK_LWIN.0;
     match h {
@@ -1528,9 +1574,24 @@ mod tests {
 
     #[test]
     fn the_dock_timers_never_share_an_id() {
-        let ids = [TIMER_CLOCK, TIMER_FADE, TIMER_EXPLORER, TIMER_LENS, TIMER_LOOK, TIMER_SPACE, TIMER_DEAD, TIMER_LANG, TIMER_NET, TIMER_NET_LIVE];
+        let ids = [TIMER_CLOCK, TIMER_FADE, TIMER_EXPLORER, TIMER_LENS, TIMER_LOOK, TIMER_SPACE, TIMER_DEAD, TIMER_LANG, TIMER_LANG_WATCH, TIMER_NET, TIMER_NET_LIVE];
         let mut seen = std::collections::HashSet::new();
         assert!(ids.iter().all(|i| seen.insert(*i)), "{ids:?}");
+    }
+
+    #[test]
+    fn a_language_switch_starts_only_a_short_follow_up_sequence() {
+        assert_eq!(lang_followup_delay(2), Some(LANG_MS));
+        assert_eq!(lang_followup_delay(1), Some(LANG_MS));
+        assert_eq!(lang_followup_delay(0), None);
+        assert!(LANG_MS <= 100);
+    }
+
+    #[test]
+    fn preview_mode_does_not_take_over_the_windows_language_indicator() {
+        assert!(language_enabled(true, true));
+        assert!(!language_enabled(true, false));
+        assert!(!language_enabled(false, true));
     }
 
     #[test]
