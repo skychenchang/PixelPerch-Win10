@@ -50,7 +50,7 @@ pub struct DockParts {
     pub tray: Vec<RectF>,
     /// None on a PC without a microphone, or when it's switched off.
     pub mic: Option<RectF>,
-    /// Only with more than one keyboard language.
+    /// The active keyboard language, when enabled.
     pub lang: Option<RectF>,
     /// The network: its speed on a click.
     pub net: Option<RectF>,

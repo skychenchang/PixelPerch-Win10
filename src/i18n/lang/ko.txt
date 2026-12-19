@@ -646,7 +646,7 @@ Volume with the wheel	휠로 볼륨 조절
 Scroll over the dock to turn the volume	독 위에서 스크롤하여 볼륨을 조절합니다
 End task	작업 끝내기
 Keyboard language	키보드 언어
-Shown when you have more than one; a click switches	키보드 언어가 여러 개일 때 표시됩니다. 클릭하면 언어가 바뀝니다
+Shows the active input language; a click switches	현재 입력 언어를 표시하며 클릭하면 언어를 전환합니다
 Start button	시작 단추
 The Windows logo in your accent colour, or in Windows' blue	Windows 로고를 강조 색 또는 Windows 파란색으로
 Windows blue	Windows 파란색

@@ -671,7 +671,7 @@ pub struct TaskbarCfg {
     pub quick: QuickButton,
     /// What a click on the battery opens.
     pub battery: BatteryOpens,
-    /// The keyboard language, when there is more than one (#21).
+    /// The active keyboard language (#21).
     pub language: bool,
     /// The Start button's colours.
     pub start_logo: StartLogo,

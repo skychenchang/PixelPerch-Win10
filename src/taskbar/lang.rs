@@ -1,5 +1,5 @@
-//! The keyboard language on the dock (#21). It shows only when there is
-//! more than one to switch between; a click lists them to pick from.
+//! The keyboard language on the dock (#21). It shows the active input
+//! language; a click lists every installed layout to pick from.
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Globalization::{GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO639LANGNAME2, LOCALE_SISO3166CTRYNAME, LOCALE_SLOCALIZEDDISPLAYNAME};
@@ -44,9 +44,10 @@ pub fn label(lang: &str, region: &str) -> Option<LangLabel> {
     (!lang.is_empty()).then(|| LangLabel { lang, region: region.trim().to_uppercase() })
 }
 
-/// Shown when switched on and there is another language to switch to.
+/// Shown whenever switched on and Windows reports a current keyboard layout.
+/// A single input method is still useful feedback (for example "中" or "英").
 pub fn worth_showing(on: bool, layouts: usize) -> bool {
-    on && layouts > 1
+    on && layouts > 0
 }
 
 /// How many keyboard layouts are installed.
@@ -280,9 +281,9 @@ mod tests {
     }
 
     #[test]
-    fn it_shows_only_with_more_than_one_language_to_switch_between() {
+    fn it_shows_with_a_current_language_even_when_there_is_only_one_layout() {
         assert!(!worth_showing(true, 0));
-        assert!(!worth_showing(true, 1));
+        assert!(worth_showing(true, 1));
         assert!(worth_showing(true, 2));
         assert!(!worth_showing(false, 3));
     }

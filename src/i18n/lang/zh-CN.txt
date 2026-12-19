@@ -646,7 +646,7 @@ Volume with the wheel	用滚轮调节音量
 Scroll over the dock to turn the volume	在程序坞上滚动以调节音量
 End task	结束任务
 Keyboard language	键盘语言
-Shown when you have more than one; a click switches	有多种键盘语言时显示，单击可切换语言
+Shows the active input language; a click switches	显示当前输入语言，单击可切换语言
 Start button	开始按钮
 The Windows logo in your accent colour, or in Windows' blue	Windows 徽标使用你的主题色或 Windows 蓝色
 Windows blue	Windows 蓝色

@@ -656,7 +656,7 @@ Network on the dock	Mạng trên dock
 No app is playing sound	Không có ứng dụng nào đang phát âm thanh
 Not connected	Chưa kết nối
 Quick settings	Cài đặt nhanh
-Shown when you have more than one; a click switches	Hiện khi có nhiều ngôn ngữ bàn phím. Nhấp để chuyển ngôn ngữ
+Shows the active input language; a click switches	Hiển thị ngôn ngữ nhập hiện tại; nhấp để chuyển ngôn ngữ
 Start button	Nút Start
 The Windows logo in your accent colour, or in Windows' blue	Logo Windows theo màu nhấn của bạn, hoặc màu xanh của Windows
 Volume per app	Âm lượng theo ứng dụng

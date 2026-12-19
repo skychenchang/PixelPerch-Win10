@@ -500,8 +500,8 @@ Show notch
 Show notifications
 Show tray icon
 Showers
-Shown when you have more than one; a click switches
 Shows or hides the desktop icons from any app
+Shows the active input language; a click switches
 Shows when it's muted or in use; a click opens its settings
 Shrink to a thin line so it never covers tabs
 Side

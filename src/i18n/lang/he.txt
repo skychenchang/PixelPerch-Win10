@@ -481,7 +481,7 @@ Show notch	הצג את האי
 Show notifications	הצג הודעות
 Show tray icon	הצג סמל במגש המערכת
 Showers	ממטרים
-Shown when you have more than one; a click switches	מוצגת כשיש יותר משפה אחת; לחיצה מחליפה
+Shows the active input language; a click switches	מציג את שפת הקלט הפעילה; לחיצה מחליפה אותה
 Shows when it's muted or in use; a click opens its settings	מוצג כשהוא מושתק או בשימוש; לחיצה פותחת את ההגדרות שלו
 Shrink to a thin line so it never covers tabs	התכווץ לקו דק כדי לא להסתיר כרטיסיות
 Side	צד

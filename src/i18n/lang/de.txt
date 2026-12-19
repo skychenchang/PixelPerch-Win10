@@ -646,7 +646,7 @@ Volume with the wheel	Lautstärke mit dem Mausrad
 Scroll over the dock to turn the volume	Über dem Dock scrollen, um die Lautstärke zu ändern
 End task	Task beenden
 Keyboard language	Tastatursprache
-Shown when you have more than one; a click switches	Bei mehreren Tastatursprachen sichtbar. Zum Wechseln klicken
+Shows the active input language; a click switches	Zeigt die aktive Eingabesprache; ein Klick wechselt sie
 Start button	Start-Schaltfläche
 The Windows logo in your accent colour, or in Windows' blue	Das Windows-Logo in Ihrer Akzentfarbe oder in Windows-Blau
 Windows blue	Windows-Blau

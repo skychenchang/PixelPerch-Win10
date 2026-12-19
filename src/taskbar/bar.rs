@@ -202,7 +202,7 @@ pub struct BarScene {
     pub search: bool,
     /// `None` on a PC without one, or when its button is off.
     pub mic: Option<Mic>,
-    /// The keyboard language, with more than one to switch between.
+    /// The active keyboard language.
     pub lang: Option<super::lang::LangLabel>,
     /// The Start button's colours.
     pub start_logo: StartLogo,

@@ -1470,7 +1470,7 @@ fn mic_muted() -> Option<bool> {
     crate::controls::audio::Audio::new().ok()?.mic_muted()
 }
 
-/// The keyboard language to show: `None` when off or with only one.
+/// The keyboard language to show: `None` when off or Windows has none.
 fn shown_lang(on: bool) -> Option<lang::LangLabel> {
     lang::worth_showing(on, lang::layouts()).then(lang::current).flatten()
 }
