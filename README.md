@@ -15,11 +15,17 @@
 > This is the Windows 10 compatible fork of [PixelPerch](https://github.com/Rover1218/PixelPerch).
 > Windows 10 2004 (build 19041) or later and Windows 11 are supported by the same download.
 
-> **PixelPerch 1.3.0 is the most stable version so far**, and the smallest in a
-> while: about 3 MB. If you have an older one, please update.
+> ### 1.4.0 is the most stable version so far
+> It has more than 40 fixes, big and small. It is also more lightweight: it gives
+> memory back soon after the island closes, and does less work in the background.
 >
-> **Free here on GitHub, forever.** The Microsoft Store version is changing to
-> a one-time price of **1.99 USD**. It is the same app with the same features
+> **Synced with upstream 1.4.0.** All of its fixes and features are here
+> (Windows 10 support, lyrics on the closed island, a switch between players,
+> a dock button for each browser profile and much more), together with this
+> fork's own additions.
+>
+> **Free here on GitHub, forever.** The Microsoft Store version costs a
+> one-time **1.99 USD**. It is the same app with the same features
 > and the same updates. The price is for the convenience: Microsoft checks
 > and signs it, so Windows shows no warning, and the Store updates it for you.
 >
@@ -58,6 +64,7 @@ settings and more. If you like, it also replaces the taskbar with a glass dock.
 You need Windows 10 version 2004 (build 19041) or later, or Windows 11.
 There are two ways. Pick one, not both: only one copy runs at a time, and each
 has its own settings.
+
 
 ### With the setup file (free)
 
@@ -108,12 +115,12 @@ in **Settings, General**.
 
 | | |
 |---|---|
-| **Music**: whatever plays on your PC, with a seek bar, volume and, if you like, synced lyrics (from a local cache, NetEase, QQ Music or LRCLIB). The closed island can show the time beside the music.<br>![Music](docs/pictures/music.png) | **Search** (Alt+Space): apps, settings and files. Pinyin (full or initials) and camel-case words match too, and the things you open most come first. Ctrl+1 to Ctrl+4 filter All, Apps, Settings and Files. With nothing typed, the last 10 things you opened.<br>![Search](docs/pictures/search.png) |
-| **AI**: ChatGPT, Claude, Gemini and others, one click away in your browser.<br>![AI](docs/pictures/ai.png) | **Calendar**: the month, lunar dates and solar terms, reminders and events. Local `.ics` files can be added beside Google Calendar, Outlook and Todoist. Write "call mum 6pm", and the island tells you then.<br>![Calendar](docs/pictures/calendar.png) |
+| **Music**: whatever plays on your PC, with a seek bar, volume and, if you like, synced lyrics (from a local cache, NetEase, QQ Music or LRCLIB), on the closed island too. When several apps have something playing, dots switch between them.<br>![Music](docs/pictures/music.png) | **Search** (Alt+Space): apps, settings and files. Windows' own tools such as Device Manager are found too, and an open app comes to the front. Paste a path, and Enter opens that file or folder. Pinyin (full or initials) and camel-case words match too, and the things you open most come first. Ctrl+1 to Ctrl+4 filter All, Apps, Settings and Files. With nothing typed, the last 10 things you opened.<br>![Search](docs/pictures/search.png) |
+| **AI**: ChatGPT, Claude, Gemini and others, one click away in your browser. Drag the tiles into your own order.<br>![AI](docs/pictures/ai.png) | **Calendar**: the month, lunar dates and solar terms, reminders and events. Local `.ics` files can be added beside Google Calendar, Outlook and Todoist. Write "call mum 6pm", and the island tells you then.<br>![Calendar](docs/pictures/calendar.png) |
 | **Apps**: a launcher of your own. Add any program or Start Menu app, add a whole folder of shortcuts at once, drag apps together into a folder (click its name or pencil to rename), drag tiles to sort them, search added or installed apps (fuzzy, with keyboard navigation and arrow keys/Enter/Esc). Icons adapt to the panel like the AI tab; set icons per row in Settings and toggle desktop icons right from the tab. | |
 | **Notes**: write something down. It is saved by itself.<br>![Notes](docs/pictures/notes.png) | **File shelf**: drop files on the island, go to another folder or app, and drag them out again.<br>![File shelf](docs/pictures/shelf.png) |
 | **Widgets**: weather, your drives and a timer.<br>![Widgets](docs/pictures/widgets.png) | **Wallpapers**: sections such as Calm, Nature and Space, cut to your screen. "Daily" brings a new one every day.<br>![Wallpapers](docs/pictures/wallpapers.png) |
-| **Tools**: screenshots, and files into other formats.<br>![Tools](docs/pictures/tools.png) | **Task Manager**: what your PC is doing, and an ✕ to end an app.<br>![Task Manager](docs/pictures/taskmgr.png) |
+| **Tools**: screenshots, and files into other formats.<br>![Tools](docs/pictures/tools.png) | **Task Manager**: what your PC is doing (the NPU too, if it has one), and an ✕ to end an app.<br>![Task Manager](docs/pictures/taskmgr.png) |
 | **Screen time**: how long you used each app, today and in the last 7 days.<br>![Screen time](docs/pictures/screentime.png) | **Clipboard**: what you copied, to paste, pin, search or drag out.<br>![Clipboard](docs/pictures/clipboard.png) |
 | **Notifications**: the same ones as in Windows' notification centre. A small count on the closed island says how many are new; click one to open its app, or swipe it aside.<br>![Notifications](docs/pictures/notifications.png) | **Quick Controls**: volume, brightness, Wi-Fi, Bluetooth, night light and more.<br>![Quick Controls](docs/pictures/controls.png) |
 
@@ -137,6 +144,14 @@ what is behind shows through the island and the dock.
 empty pill, or nothing at all until you point at it (**Hidden**, good for OLED
 screens). That is in **Settings** too.
 
+**The closed clock** can be up to 150% bigger (**Settings, Appearance**), and show
+the weekday, the date or only the time (**Settings, General**). It can also stay
+while an app is in fullscreen.
+
+**Opening it**: point at the island, or click it if you prefer; a key can open
+it from any app too. With two screens it can stay on the main one, on the other
+one, or follow the mouse.
+
 **Drives** in Widgets open in File Explorer with a click.
 
 *The pictures are drawn by the app itself with made-up content.*
@@ -145,8 +160,9 @@ screens). That is in **Settings** too.
 
 | Key | What it does |
 |---|---|
-| Alt+Space | Search. Enter opens, Ctrl+Enter shows the file's folder, Esc closes |
+| Alt+Space | Search. Enter opens, Ctrl+Enter shows the file's folder, Ctrl+Backspace deletes a word, Esc closes |
 | Ctrl+Print Screen | Screenshot: drag over an area or click a window; Enter takes the whole screen, Esc nothing |
+| Ctrl+Shift+Space, or Alt+` | Opens and closes the island. Off at first: **Settings, Behaviour**, "Open island key" |
 | Space on a file in Explorer | Preview |
 | Win+1 to Win+9 | The dock's apps, while the dock is on |
 
@@ -215,7 +231,8 @@ with a password, and videos Windows can't play, can't be converted.
 A click on a tile switches it. The **›** opens a page inside the island: Wi-Fi
 networks, Bluetooth devices, accessibility, projecting and casting. Scroll over
 the tiles for the second page. What your PC doesn't have, such as Wi-Fi on a
-desktop with a cable, is grey and comes last.
+desktop with a cable, is grey and comes last. On the sound page, each app has a
+volume and a mute button of its own.
 
 ## The dock
 
@@ -227,12 +244,21 @@ Windows' taskbar:
 - your pinned apps, running apps, and live previews of their windows
 - pinned folders that open as a small stack, and the Recycle Bin as a special pin (right-click to empty it)
 - dock profiles in **Settings, Taskbar** (up to 6), each with its own pins; old pins move to a "Default" profile
+- a button for each browser profile
+- with several screens: all apps on each dock, or only the ones open there
 - tray icons (on the main screen or on every one), battery, microphone, and a
   clock if you want one
 - unread notifications counted on the apps
 - at the bottom, top, left or right, on one screen or all
 - hanging from the edge like the island, or floating
-- hidden while a window is maximised, always, or never
+- hidden while a window is maximised, always, or never; an app that flashes for
+  attention brings it out for a few seconds
+
+With **Tray icons** set to **Main screen**, only the date and time follow
+the apps on other docks. Choose **Every screen** for all system controls.
+
+Right-click PixelPerch's tray icon to switch between the Windows taskbar
+and PixelPerch's dock.
 
 Drag apps to reorder them. Drop a file on an app to open it there.
 Right-click the Start button for Windows' quick links menu (as Win+X), and an
@@ -262,7 +288,7 @@ Microsoft checks each one first.
 **From the Microsoft Store:** the Store updates it.
 
 **With the setup file:** PixelPerch looks for a new version here on GitHub
-every ten minutes. When there is one, an **Update** button shows in the island.
+every hour. When there is one, an **Update** button shows in the island.
 One click puts it in place, and your settings stay. Nothing is installed without that click, and only
 updates signed with this project's own key are accepted.
 
@@ -282,7 +308,7 @@ files is sent.
 
 | Service | When | What it gets |
 |---|---|---|
-| GitHub | only with the setup file's copy: every ten minutes, with "Look for updates" on | a request for the newest version |
+| GitHub | only with the setup file's copy: every hour, with "Look for updates" on | a request for the newest version |
 | China Meteorological Administration (nmc.cn), Open-Meteo, QWeather (only if you choose it) | in the Widgets tab, once you typed a place or turned on finding your town by network | that place (and for QWeather, your own sealed key) |
 | Wallhaven, Picsum, Bing | in the Wallpapers tab, and once a day with "Daily" on | the section you look at |
 | LRCLIB, NetEase, QQ Music | while music plays, with "Synced lyrics" on (off at first) | the song's title and artist |
@@ -293,6 +319,12 @@ As with any website, these services see your internet address. The whole
 [privacy page](PRIVACY.md) is short, too.
 
 ## Your data
+
+A backup: **Settings, Data & about, Export** puts your settings, notes, tasks and
+reminders into one file, and **Restore** brings them back, on another PC too.
+PixelPerch then starts again. What you had before stays in `data\before-restore`.
+Clipboard history, screen time and calendar links aren't in the file. Keep it
+safe: anyone who has it can read the notes in it.
 
 Everything is in the `data` folder next to `pixelperch.exe`. Unless you chose
 another folder, that is `%LOCALAPPDATA%\Programs\PixelPerch\data`. The copy from
@@ -334,6 +366,11 @@ off "Show notification banners" in Windows Settings, System, Notifications.
 
 **A song doesn't show up.** The app that plays it must appear in Windows' own
 media controls. Browsers, Spotify and most players do.
+
+**"Set up" in the Notifications tab does nothing.** That was a fault of the
+portable copy up to 1.3.0. Update, then click **Set up** once more.
+
+**Does it work on Windows 10 or ARM?** Yes, since 1.4.0: see [Install](#install).
 
 **Something is wrong.**
 [Open an issue](https://github.com/skychenchang/PixelPerch-Win10/issues) and say what

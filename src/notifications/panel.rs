@@ -166,7 +166,7 @@ impl NotifPanel {
         let known: HashSet<u32> = self.store.items.iter().map(|i| i.id).collect();
         let fresh = new_popups(&known, items, &ctx.cfg.notifications.muted_apps, self.primed, &|i| banners.contains(&i.id));
         if ctx.cfg.popups.notifications {
-            self.popups.extend(fresh.iter().map(|i| PopupKind::Notification { app: i.app.clone(), title: i.title.clone(), aumid: i.aumid.clone() }));
+            self.popups.extend(fresh.iter().map(|i| PopupKind::Notification { app: i.app.clone(), title: i.title.clone(), body: i.body.clone(), aumid: i.aumid.clone() }));
         }
         self.unread = unread_after(self.unread, fresh.len(), self.is_open);
         let ids: HashSet<u32> = items.iter().map(|i| i.id).collect();
@@ -184,7 +184,7 @@ impl NotifPanel {
             // Checked and opened as a shell item, never as an
             // explorer.exe command line.
             if !i.aumid.is_empty() {
-                crate::taskbar::pins::launch_app(&i.aumid);
+                crate::search::running::go_to(&i.aumid, &i.app);
             }
         }
         self.dismiss(id);
@@ -375,24 +375,7 @@ impl Panel for NotifPanel {
                 let tx = ctx.tx.clone();
                 crate::net::spawn("identity", move || {
                     let exe = std::env::current_exe().unwrap_or_default();
-                    let dir = exe.parent().unwrap_or(&exe).to_path_buf();
-                    let how = identity::register(&dir, true);
-                    // A portable copy has the setup's manifest name; replace it
-                    // with the package's copy (the --update job does that) and
-                    // restart before telling the panel it is done.
-                    if how == Outcome::Done && identity::needs_patch(&exe) {
-                        if let Err(e) = std::process::Command::new(&exe)
-                            .arg(crate::setup::UPDATE)
-                            .arg(&dir)
-                            .current_dir(&dir)
-                            .spawn()
-                        {
-                            crate::log::debug(&format!("identity: couldn't start the update helper: {e}"));
-                            tx.send(AppEvent::Identity(Outcome::Failed(e.to_string())));
-                        }
-                        return;
-                    }
-                    tx.send(AppEvent::Identity(how));
+                    tx.send(AppEvent::Identity(identity::set_up(&exe)));
                 });
             }
             NotifAction::DismissAll => {

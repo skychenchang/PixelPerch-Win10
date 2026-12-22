@@ -66,19 +66,22 @@ pub fn assistants_height(cfg: &Config, w: f32) -> f32 {
 /// The built-in ones lit when shown, then the user's own with ×.
 pub fn draw_assistants(p: &mut Painter, ptr: &Pointer, r: RectF, cfg: &Config, hits: &mut Vec<(RectF, AppsHit)>) {
     let top = r.y + TOP;
-    for (i, l) in LINKS.iter().enumerate() {
+    for (i, entry) in ai::ordered_entries(&cfg.ai).into_iter().enumerate() {
         let chip = chip_at(r, top, i);
-        let shown = !ai::is_hidden(&cfg.ai, l.id);
-        widgets::chip(p, ptr, chip, l.name, None, shown);
-        hits.push((chip, AppsHit::Show(l.id, !shown)));
-    }
-    for (j, a) in cfg.ai.apps.iter().enumerate() {
-        let chip = chip_at(r, top, LINKS.len() + j);
-        let kind = if ai::is_site(&a.target) { tr("Website") } else { tr("App") };
-        widgets::own_chip(p, ptr, chip, &a.name, Some(kind));
-        let x = RectF { x: chip.x + chip.w - 30.0, w: 26.0, ..chip };
-        widgets::cross(p, ptr, x, 9.0);
-        hits.push((x, AppsHit::Remove(j)));
+        match entry {
+            ai::Entry::BuiltIn(link) => {
+                let shown = !ai::is_hidden(&cfg.ai, link.id);
+                widgets::chip(p, ptr, chip, link.name, None, shown);
+                hits.push((chip, AppsHit::Show(link.id, !shown)));
+            }
+            ai::Entry::Own(j, app) => {
+                let kind = if ai::is_site(&app.target) { tr("Website") } else { tr("App") };
+                widgets::own_chip(p, ptr, chip, &app.name, Some(kind));
+                let x = RectF { x: chip.x + chip.w - 30.0, w: 26.0, ..chip };
+                widgets::cross(p, ptr, x, 9.0);
+                hits.push((x, AppsHit::Remove(j)));
+            }
+        }
     }
 }
 
@@ -89,7 +92,7 @@ pub fn hidden_after(cfg: &Config, id: &str, show: bool) -> Option<Vec<String>> {
     } else {
         cfg.ai.hidden.iter().cloned().chain([id.to_string()]).collect()
     };
-    let left = crate::config::AiCfg { hidden: list.clone(), apps: cfg.ai.apps.clone() };
+    let left = crate::config::AiCfg { hidden: list.clone(), apps: cfg.ai.apps.clone(), ..Default::default() };
     (show || !ai::tiles(&left).is_empty()).then_some(list)
 }
 

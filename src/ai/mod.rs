@@ -56,24 +56,95 @@ pub enum Face {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tile {
+    /// Stable key in `ai.order` (`Link::id` or `app:<target>`).
+    pub key: String,
     pub name: String,
     pub target: String,
     pub face: Face,
 }
 
-/// The tiles the AI tab shows: the built-in ones not hidden, then the
-/// user's own that can be opened, as many as there is room for.
-pub fn tiles(cfg: &AiCfg) -> Vec<Tile> {
-    let built = LINKS
-        .iter()
-        .filter(|l| !is_hidden(cfg, l.id))
-        .map(|l| Tile { name: l.name.into(), target: l.url.into(), face: Face::Brand(l.brand) });
-    let own = cfg.apps.iter().filter(|a| opens(&a.target)).map(|a| Tile {
-        name: a.name.chars().take(MAX_NAME).collect(),
-        target: a.target.clone(),
-        face: if is_site(&a.target) { Face::Site } else { Face::App(a.target.clone()) },
+/// Key used for a user-added assistant in `ai.order`.
+pub fn app_order_key(target: &str) -> String {
+    format!("app:{}", target.trim().to_ascii_lowercase())
+}
+
+/// One assistant in display order (built-in or user-added).
+#[derive(Clone, Copy)]
+pub enum Entry<'a> {
+    BuiltIn(&'static Link),
+    Own(usize, &'a AiApp),
+}
+
+impl Entry<'_> {
+    pub fn order_key(&self) -> String {
+        match self {
+            Entry::BuiltIn(link) => link.id.to_string(),
+            Entry::Own(_, app) => app_order_key(&app.target),
+        }
+    }
+}
+
+/// All built-in and user-added assistants in `cfg.order`, with unlisted
+/// built-in ones next and unlisted added ones last.
+pub fn ordered_entries(cfg: &AiCfg) -> Vec<Entry<'_>> {
+    let mut all: Vec<(usize, Entry<'_>)> = Vec::with_capacity(LINKS.len() + cfg.apps.len());
+    for (index, link) in LINKS.iter().enumerate() {
+        all.push((index, Entry::BuiltIn(link)));
+    }
+    for (index, app) in cfg.apps.iter().enumerate() {
+        all.push((LINKS.len() + index, Entry::Own(index, app)));
+    }
+    all.sort_by_key(|(default_index, entry)| {
+        let key = entry.order_key();
+        let pos = cfg.order.iter().position(|saved| saved.eq_ignore_ascii_case(&key)).unwrap_or(usize::MAX);
+        (pos, *default_index)
     });
-    built.chain(own).take(MAX_TILES).collect()
+    all.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// `saved` with the keys in `shown` placed in that order; keys not currently
+/// shown (hidden or removed) stay where they were.
+pub fn reordered(saved: &[String], shown: &[String]) -> Vec<String> {
+    let mut next = shown.iter().cloned();
+    let mut seen: Vec<String> = Vec::with_capacity(saved.len());
+    let mut out = Vec::with_capacity(saved.len().max(shown.len()));
+    for key in saved {
+        if seen.iter().any(|prior| prior.eq_ignore_ascii_case(key)) {
+            continue;
+        }
+        seen.push(key.clone());
+        if shown.iter().any(|shown_key| shown_key.eq_ignore_ascii_case(key)) {
+            out.extend(next.next());
+        } else {
+            out.push(key.clone());
+        }
+    }
+    out.extend(next);
+    out
+}
+
+/// The tiles the AI tab shows: built-in ones not hidden and added ones that
+/// can be opened, in `cfg.order`, as many as there is room for.
+pub fn tiles(cfg: &AiCfg) -> Vec<Tile> {
+    ordered_entries(cfg)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Entry::BuiltIn(link) if !is_hidden(cfg, link.id) => Some(Tile {
+                key: link.id.into(),
+                name: link.name.into(),
+                target: link.url.into(),
+                face: Face::Brand(link.brand),
+            }),
+            Entry::Own(_, app) if opens(&app.target) => Some(Tile {
+                key: app_order_key(&app.target),
+                name: app.name.chars().take(MAX_NAME).collect(),
+                target: app.target.clone(),
+                face: if is_site(&app.target) { Face::Site } else { Face::App(app.target.clone()) },
+            }),
+            _ => None,
+        })
+        .take(MAX_TILES)
+        .collect()
 }
 
 pub fn is_hidden(cfg: &AiCfg, id: &str) -> bool {
@@ -200,6 +271,7 @@ mod tests {
         let cfg = AiCfg {
             hidden: vec!["poe".into(), "grok".into()],
             apps: vec![app("Claude", r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude"), app("Phind", "https://www.phind.com/")],
+            ..Default::default()
         };
         let t = tiles(&cfg);
         assert_eq!(t.len(), 14);
@@ -220,7 +292,7 @@ mod tests {
 
     #[test]
     fn the_tab_never_has_more_tiles_than_it_has_room_for() {
-        let cfg = AiCfg { hidden: vec![], apps: (0..20).map(|i| app(&format!("S{i}"), &format!("https://s{i}.example.com/"))).collect() };
+        let cfg = AiCfg { apps: (0..20).map(|i| app(&format!("S{i}"), &format!("https://s{i}.example.com/"))).collect(), ..Default::default() };
         assert_eq!(tiles(&cfg).len(), MAX_TILES);
         assert!(!has_room(&cfg));
         assert!(has_room(&AiCfg::default()));
@@ -263,7 +335,7 @@ mod tests {
             ("ChatGPT".to_string(), "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!ChatGPT".to_string()),
             ("ChatGPT".to_string(), "OpenAI.ChatGPT_other!App".to_string()),
         ];
-        let cfg = AiCfg { hidden: vec![], apps: vec![app("Claude", r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude")] };
+        let cfg = AiCfg { apps: vec![app("Claude", r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude")], ..Default::default() };
         let f = found(&apps, &cfg);
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].name, "ChatGPT");
@@ -277,5 +349,26 @@ mod tests {
         let cfg = crate::config::parse(&text).expect("parses");
         assert_eq!(cfg.ai.apps, list);
         assert_eq!(apps_toml(&[]), "[]");
+    }
+    #[test]
+    fn custom_order_mixes_built_in_and_added_assistants() {
+        let phind = app("Phind", "https://www.phind.com/");
+        let cfg = AiCfg {
+            order: vec![app_order_key(&phind.target), "kimi".into(), "claude".into()],
+            apps: vec![phind],
+            ..Default::default()
+        };
+        let list = tiles(&cfg);
+        assert_eq!(list[0].name, "Phind");
+        assert_eq!(list[1].name, "Kimi");
+        assert_eq!(list[2].name, "Claude");
+        assert_eq!(list[3].name, "ChatGPT");
+    }
+
+    #[test]
+    fn reordering_keeps_hidden_assistants_in_place() {
+        let saved = ["chatgpt", "poe", "claude"].map(String::from);
+        let shown = ["claude", "chatgpt", "gemini"].map(String::from);
+        assert_eq!(reordered(&saved, &shown), ["claude", "poe", "chatgpt", "gemini"]);
     }
 }

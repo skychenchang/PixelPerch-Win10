@@ -21,8 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("XamlExplorerHostIslandWindow");
-/// Windows 10's volume and brightness popup is a `NativeHWNDHost` window
-/// owned by Explorer, with a `DirectUIHWND` child.
+/// Windows 10's popup is in a window of this class, which has this child.
 const CLASS_10: PCWSTR = w!("NativeHWNDHost");
 const CHILD_10: PCWSTR = w!("DirectUIHWND");
 /// Windows' popup is smaller than this (DIP). The same class also carries
@@ -87,15 +86,18 @@ pub fn stop() {
 pub fn keep_away(ms: u64) {
     UNTIL.store(unsafe { GetTickCount64() } + ms, Ordering::Relaxed);
     let pid = shell_process();
+    let class = popup_class();
+    let mut at = None;
     // Explorer has a handful of these; the bound only guards against a loop.
-    for class in [CLASS, CLASS_10] {
-        let mut at = None;
-        for _ in 0..64 {
-            let Ok(h) = (unsafe { FindWindowExW(None, at, class, None) }) else { break };
-            hide_if_popup(h, pid);
-            at = Some(h);
-        }
+    for _ in 0..64 {
+        let Ok(h) = (unsafe { FindWindowExW(None, at, class, None) }) else { break };
+        hide_if_popup(h, pid);
+        at = Some(h);
     }
+}
+
+fn popup_class() -> PCWSTR {
+    if crate::winver::is_11() { CLASS } else { CLASS_10 }
 }
 
 fn hide_if_popup(h: HWND, pid: u32) {
@@ -114,7 +116,12 @@ fn hide_if_popup(h: HWND, pid: u32) {
         if owner != pid || !IsWindowVisible(h).as_bool() || GetWindowRect(h, &mut r).is_err() {
             return;
         }
-        if is_popup_size(r.right - r.left, r.bottom - r.top, GetDpiForWindow(h)) {
+        let is_popup = if crate::winver::is_11() {
+            is_popup_size(r.right - r.left, r.bottom - r.top, GetDpiForWindow(h))
+        } else {
+            FindWindowExW(Some(h), None, CHILD_10, None).is_ok()
+        };
+        if is_popup {
             let _ = ShowWindowAsync(h, SW_HIDE);
         }
     }
@@ -124,7 +131,11 @@ unsafe extern "system" fn on_show(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND,
     if object != OBJID_WINDOW.0 || child != 0 || unsafe { GetTickCount64() } >= UNTIL.load(Ordering::Relaxed) {
         return;
     }
-    if is_popup_class(&class_name(hwnd)) {
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+    let class = popup_class();
+    // SAFETY: the class is a static string literal.
+    if buf[..n.min(buf.len())] == *unsafe { class.as_wide() } {
         hide_if_popup(hwnd, shell_process());
     }
 }

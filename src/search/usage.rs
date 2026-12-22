@@ -23,7 +23,7 @@ pub fn key_of(t: &Target) -> Option<String> {
         Target::App(id) => Some(format!("app:{id}")),
         Target::Page(address) => Some(format!("page:{address}")),
         Target::File(path) => Some(format!("file:{path}")),
-        Target::Web(_) | Target::Answer(_) => None,
+        Target::Web(_) | Target::Answer(_) | Target::Window(_) => None,
     }
 }
 

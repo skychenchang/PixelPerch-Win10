@@ -2,7 +2,9 @@
 //! list of what is inside it; the Recycle Bin opens the shell's bin and can
 //! be emptied after asking.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW};

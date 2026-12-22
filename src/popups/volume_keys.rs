@@ -8,14 +8,16 @@
 //! program sends: many laptops' own keys arrive that way. Every other key
 //! passes straight through, and nothing is taken unless `set_taking(true)`.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LCONTROL, VK_LWIN, VK_RCONTROL, VK_RWIN};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
@@ -69,6 +71,35 @@ pub fn next_level(level: f32, up: bool) -> f32 {
 }
 
 static TAKING: AtomicBool = AtomicBool::new(false);
+static LAST_VOLUME_KEY_MS: AtomicU64 = AtomicU64::new(0);
+static VOICE_CHORD_HELD: AtomicBool = AtomicBool::new(false);
+static LAST_VOICE_CHORD_UP_MS: AtomicU64 = AtomicU64::new(0);
+
+/// True when Ctrl+Win (with or without Shift) is currently held down.
+pub fn ctrl_win_down() -> bool {
+    unsafe {
+        let ctrl = GetAsyncKeyState(i32::from(VK_CONTROL.0)) < 0
+            || GetAsyncKeyState(i32::from(VK_LCONTROL.0)) < 0
+            || GetAsyncKeyState(i32::from(VK_RCONTROL.0)) < 0;
+        let win = GetAsyncKeyState(i32::from(VK_LWIN.0)) < 0 || GetAsyncKeyState(i32::from(VK_RWIN.0)) < 0;
+        ctrl && win
+    }
+}
+
+/// True when a hardware volume key was pressed within the last 600 ms.
+pub fn recent_volume_key() -> bool {
+    let last = LAST_VOLUME_KEY_MS.load(Ordering::Relaxed);
+    last != 0 && unsafe { GetTickCount64() }.saturating_sub(last) <= 600
+}
+
+/// True while Ctrl+Win is held or within 1200 ms after releasing Ctrl+Win.
+pub fn voice_chord_recent() -> bool {
+    if ctrl_win_down() {
+        return true;
+    }
+    let up = LAST_VOICE_CHORD_UP_MS.load(Ordering::Relaxed);
+    up != 0 && unsafe { GetTickCount64() }.saturating_sub(up) <= 1200
+}
 /// The hook thread's id, for posting it key presses.
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// Thread message: wParam is a `VolumeKey`.
@@ -174,12 +205,31 @@ unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lParam points to the key's KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
+        let vk = k.vkCode;
+        let is_down = matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         // Windows 10 shows a media OSD on media keys; hide it while ours runs.
-        if !crate::support::is_windows_11() && is_media_key(k.vkCode) && matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
+        if !crate::winver::is_11() && is_media_key(vk) && is_down {
             crate::popups::osd::keep_away(2000);
         }
-        if let Some(key) = take_key(k.vkCode, TAKING.load(Ordering::Relaxed)) {
-            if matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
+        if vk == u32::from(VK_LCONTROL.0)
+            || vk == u32::from(VK_RCONTROL.0)
+            || vk == u32::from(VK_CONTROL.0)
+            || vk == u32::from(VK_LWIN.0)
+            || vk == u32::from(VK_RWIN.0)
+        {
+            if is_down {
+                if ctrl_win_down() {
+                    VOICE_CHORD_HELD.store(true, Ordering::Relaxed);
+                }
+            } else if VOICE_CHORD_HELD.swap(false, Ordering::Relaxed) {
+                LAST_VOICE_CHORD_UP_MS.store(unsafe { GetTickCount64() }, Ordering::Relaxed);
+            }
+        }
+        if matches!(take_key(vk, true), Some(_)) && is_down {
+            LAST_VOLUME_KEY_MS.store(unsafe { GetTickCount64() }, Ordering::Relaxed);
+        }
+        if let Some(key) = take_key(vk, TAKING.load(Ordering::Relaxed)) {
+            if is_down {
                 unsafe {
                     let _ = PostThreadMessageW(THREAD.load(Ordering::Relaxed), WM_VOLUME_KEY, WPARAM(key as usize), LPARAM(0));
                 }

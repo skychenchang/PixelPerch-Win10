@@ -241,9 +241,12 @@ impl ShelfPanel {
         for (i, (label, moves)) in [(tr("Copy"), false), (tr("Move"), true)].into_iter().enumerate() {
             let half = RectF { x: whole.x + i as f32 * w, w, ..whole };
             let on = self.moves == moves;
+            let (mark, radius) = (half.inset(2.0), half.h / 2.0 - 2.0);
             if on {
-                p.round_rect(half.inset(2.0), half.h / 2.0 - 2.0, faint(theme.accent, 0x40));
+                p.round_rect(mark, radius, faint(theme.accent, 0x40));
             }
+            // The other half lights up in the same shape.
+            p.light_as(mark, radius);
             let color = if on { theme.text } else { theme.subtext };
             p.text(label, half, &TextStyle { size: 12.0, weight: 600, color, align: Align::Center, ..TextStyle::default() });
             hits.push(HitRegion { rect: half, action: Action::Shelf(ShelfAction::Moves(moves)), drag: false });
@@ -438,6 +441,25 @@ mod tests {
         assert!(s.for_tools(true) && !s.for_tools(false));
         s.on_hover(100.0, 100.0);
         assert!(!s.for_tools(true));
+    }
+
+    #[test]
+    fn copy_and_move_light_up_in_the_shape_of_the_chosen_one() {
+        let area = RectF { x: 0.0, y: 0.0, w: 500.0, h: 200.0 };
+        shot::take("shelf-light", 500, 200, |p| {
+            for moves in [false, true] {
+                let s = ShelfPanel { moves, ..ShelfPanel::default() };
+                let mut hits = Vec::new();
+                p.keep_shapes();
+                s.draw_switch(p, RectF { h: HEAD, ..area }, &mut hits);
+                let shapes = p.take_shapes();
+                for h in &hits {
+                    let (x, y) = (h.rect.x + h.rect.w / 2.0, h.rect.y + h.rect.h / 2.0);
+                    let light = crate::ui::hover::target(&hits, &shapes, area, x, y);
+                    assert_eq!(light, Some((h.rect.inset(2.0), HEAD / 2.0 - 2.0)), "{:?}", h.action);
+                }
+            }
+        });
     }
 
     fn filled(p: &mut Painter) -> ShelfPanel {

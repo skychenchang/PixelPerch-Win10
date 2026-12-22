@@ -55,6 +55,8 @@ pub enum CtlAction {
     PickOutput(usize),
     /// Opens or closes the list of apps with their own levels.
     ShowApps,
+    /// Mutes or unmutes one app in the per-app volume list.
+    AppMute(usize),
     /// The tile's switch.
     Toggle(TileId),
     /// The tile's › part, or a tile that opens something.
@@ -328,6 +330,8 @@ const GLYPH_SWITCH: char = '\u{E8AB}';
 /// The brightness card's screen chip.
 const SCREEN_CHIP_W: f32 = 96.0;
 const SCREEN_CHIP_H: f32 = 22.0;
+/// Room for "100%" after the brightness slider.
+const PERCENT_W: f32 = 42.0;
 const GLYPH_SPEAKERS: char = '\u{E7F5}';
 const GLYPH_CHEVRON: char = '\u{E76C}';
 const GLYPH_BACK: char = '\u{E72B}';
@@ -640,12 +644,17 @@ impl ControlsPanel {
             }
             None => heading(p, r, ico, tr("Brightness"), has.then(|| percent(level)).as_deref()),
         }
-        let bar = RectF { x: r.x + 14.0, y: ico.y + ico.h + ROW_GAP, w: r.w - 28.0, h: BAR_H };
+        let row = RectF { x: r.x + 14.0, y: ico.y + ico.h + ROW_GAP, w: r.w - 28.0, h: BAR_H };
+        let bar = brightness_bar(row, st.screens > 1 && st.screen.is_some());
         if has {
             draw_slider(p, bar, level, true, Slider::Brightness, true, hits);
+            if bar.w < row.w {
+                let t = TextStyle { size: 12.0, color: theme.subtext, align: Align::Right, mono: true, ..TextStyle::default() };
+                p.text(&percent(level), RectF { y: row.y - 6.0, h: row.h + 12.0, ..row }, &t);
+            }
         } else {
             let t = TextStyle { size: 11.5, color: theme.subtext, ..TextStyle::default() };
-            p.text(tr("Not adjustable on this screen"), bar, &t);
+            p.text(tr("Not adjustable on this screen"), row, &t);
         }
     }
 
@@ -709,7 +718,10 @@ impl ControlsPanel {
         for (i, a) in st.apps.iter().enumerate() {
             if y + APP_ROW_H >= body.y && y <= body.y + body.h {
                 p.text(&a.name, RectF { x: body.x, y, w: body.w, h: 16.0 }, &name);
-                let bar = RectF { x: body.x, y: y + 17.0, w: body.w, h: 16.0 };
+                let (mute, bar) = app_row_rects(body, y);
+                let tint = if a.muted { theme.subtext } else { theme.text };
+                p.icon(volume_glyph(a.level, a.muted), mute, 12.0, tint);
+                hits.push(HitRegion { rect: mute, action: Action::Ctl(CtlAction::AppMute(i)), drag: false });
                 draw_slider(p, bar, a.level, !a.muted, Slider::App(i), true, hits);
             }
             y += APP_ROW_H;
@@ -748,6 +760,15 @@ impl ControlsPanel {
         self.detail = None;
         self.pending = None;
         self.act(ControlAction::Detail(None));
+        true
+    }
+
+    fn toggle_app_mute(&mut self, i: usize) -> bool {
+        let Some(st) = &mut self.state else { return false };
+        let Some(app) = st.apps.get_mut(i) else { return false };
+        app.muted = !app.muted;
+        let a = ControlAction::AppMute(app.key.clone(), app.muted);
+        self.act(a);
         true
     }
 
@@ -1007,6 +1028,12 @@ fn screen_chip(card: RectF, icon: RectF) -> RectF {
     RectF { x: card.x + card.w - CARD_PAD - SCREEN_CHIP_W, y: icon.y + (icon.h - SCREEN_CHIP_H) / 2.0, w: SCREEN_CHIP_W, h: SCREEN_CHIP_H }
 }
 
+/// The brightness slider in its `row`: shorter when the percentage stands at
+/// its end, as the screen's chip has its place in the heading (#191).
+fn brightness_bar(row: RectF, chip: bool) -> RectF {
+    RectF { w: if chip { row.w - PERCENT_W } else { row.w }, ..row }
+}
+
 /// "Built-in screen", "Screen 1", "Screen 2"...
 fn screen_name(s: crate::controls::display::Screen) -> String {
     use crate::controls::display::Screen;
@@ -1177,6 +1204,7 @@ impl Panel for ControlsPanel {
                 self.outputs_open = false;
                 true
             }
+            CtlAction::AppMute(i) => self.toggle_app_mute(*i),
             CtlAction::PickOutput(i) => self.pick_output(*i),
             CtlAction::SwitchScreen => {
                 self.act(ControlAction::SwitchScreen);
@@ -1287,7 +1315,7 @@ impl Panel for ControlsPanel {
                 self.state = Some(merged(s.clone(), self.dragging));
                 true
             }
-            AppEvent::Volume { level, muted } => {
+            AppEvent::Volume { level, muted, .. } => {
                 let Some(st) = &mut self.state else { return false };
                 if !matches!(self.dragging, Some((Slider::Volume, _))) {
                     st.volume = Some((*level, *muted));
@@ -1309,6 +1337,13 @@ impl Panel for ControlsPanel {
             _ => false,
         }
     }
+}
+
+/// Mute glyph and volume slider rects for one row in the per-app volume list.
+fn app_row_rects(body: RectF, y: f32) -> (RectF, RectF) {
+    let mute = RectF { x: body.x, y: y + 15.0, w: 20.0, h: 20.0 };
+    let bar = RectF { x: body.x + 24.0, y: y + 17.0, w: (body.w - 24.0).max(0.0), h: 16.0 };
+    (mute, bar)
 }
 
 #[cfg(test)]
@@ -1584,6 +1619,14 @@ mod tests {
     }
 
     #[test]
+    fn the_brightness_percentage_has_room_beside_the_slider_with_several_screens() {
+        let row = RectF { x: 14.0, y: 50.0, w: 192.0, h: BAR_H };
+        assert_eq!(brightness_bar(row, false), row);
+        let bar = brightness_bar(row, true);
+        assert_eq!((bar.x, bar.w), (row.x, row.w - PERCENT_W));
+    }
+
+    #[test]
     fn the_screen_chip_shows_only_with_two_screens_and_switches_them() {
         use crate::controls::display::Screen;
         let mut c = ControlsPanel::new();
@@ -1602,7 +1645,7 @@ mod tests {
 
     #[test]
     fn an_app_slider_being_dragged_keeps_its_place() {
-        let app = |level| crate::controls::audio::AppVolume { key: "k".into(), name: "App".into(), level, muted: false };
+        let app = |level| crate::controls::audio::AppVolume { key: "k".into(), name: "App".into(), level, muted: false, active: false };
         let incoming = ControlsState { apps: vec![app(0.1)], ..state() };
         assert_eq!(merged(incoming, Some((Slider::App(0), 0.7))).apps[0].level, 0.7);
     }
@@ -1626,5 +1669,38 @@ mod tests {
         hits.clear();
         crate::ui::painter::shot::take("controls-outputs-scrolled", 528, 202, |p| c.draw(p, area, &mut hits));
         assert!(picked(&hits, 6), "output 6 should be clickable after scrolling");
+    }
+
+    #[test]
+    fn per_app_mute_glyph_and_slider_do_not_overlap_and_toggle_safely() {
+        // Check geometry at the minimum open island width (520 DIP).
+        let body = RectF { x: 14.0, y: 36.0, w: crate::layout::OPEN_WIDTH_MIN - 28.0, h: 150.0 };
+        let (mute, bar) = app_row_rects(body, body.y);
+        assert!(mute.x >= body.x && mute.x + mute.w <= bar.x, "mute button sits left of slider without overlap");
+        assert!(bar.x + bar.w <= body.x + body.w + 1e-4 && bar.w > 100.0, "slider stays inside body");
+        assert!(mute.y >= body.y && mute.y + mute.h <= body.y + APP_ROW_H);
+
+        let app = |k: &str, name: &str, muted| crate::controls::audio::AppVolume {
+            key: k.into(),
+            name: name.into(),
+            level: 0.6,
+            muted,
+            active: false,
+        };
+        let mut c = ControlsPanel::new();
+        c.state = Some(ControlsState { apps: vec![app("a.exe", "Alpha", false), app("b.exe", "Beta", true)], ..state() });
+        c.apps_open = true;
+        let area = RectF { x: 0.0, y: 0.0, w: crate::layout::OPEN_WIDTH_MIN, h: 202.0 };
+        let mut hits = Vec::new();
+        crate::ui::painter::shot::take("controls-apps-mute", 520, 202, |p| c.draw(p, area, &mut hits));
+        assert!(hits.iter().any(|h| !h.drag && matches!(h.action, Action::Ctl(CtlAction::AppMute(0)))));
+        assert!(hits.iter().any(|h| !h.drag && matches!(h.action, Action::Ctl(CtlAction::AppMute(1)))));
+
+        // Toggle muting optimistically and safely ignore out-of-bounds indices.
+        assert!(c.toggle_app_mute(0));
+        assert!(c.state.as_ref().unwrap().apps[0].muted);
+        assert!(c.toggle_app_mute(1));
+        assert!(!c.state.as_ref().unwrap().apps[1].muted);
+        assert!(!c.toggle_app_mute(99));
     }
 }

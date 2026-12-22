@@ -29,7 +29,9 @@ All apps	כל היישומים
 All day	כל היום
 Allow it in Windows Settings › Privacy & security › Notifications	אפשר זאת בהגדרות Windows › פרטיות ואבטחה › הודעות
 Alt+Space	Alt+רווח
+Alt+`	Alt+`
 Always	תמיד
+Always show clock in fullscreen	הצג שעון תמיד במסך מלא
 Animation speed	מהירות הנפשה
 Anime	אנימה
 App	יישום
@@ -45,6 +47,7 @@ Auto	אוטומטי
 Auto-hide	הסתרה אוטומטית
 Automatic	אוטומטי
 Background	רקע
+Backup	גיבוי
 Battery opens	לחיצה על הסוללה פותחת
 Behaviour	התנהגות
 Black	שחור
@@ -66,6 +69,7 @@ Can't be read	לא ניתן לקרוא
 Cancel	ביטול
 Caps Lock	Caps Lock
 Cast	העברה
+Centred	ממורכז
 Change	שנה
 Changing…	משנה…
 Check for updates	בדוק אם יש עדכונים
@@ -78,6 +82,7 @@ Clear all?	לנקות הכול?
 Clear sky	שמיים בהירים
 Clear unpinned?	לנקות את מה שלא הוצמד?
 Clear?	לנקות?
+Click	לחיצה
 Click one to show or hide it in the AI tab	לחץ על אחד כדי להציג או להסתיר אותו בכרטיסיית הבינה המלאכותית
 Click to add	לחץ כדי להוסיף
 Clicking an item also pastes it where you were typing	לחיצה על פריט גם מדביקה אותו במקום שבו הקלדת
@@ -87,6 +92,7 @@ Clipboard history, screenshots and wallpapers	היסטוריית לוח ההעת
 Clipboard settings	הגדרות לוח ההעתקה
 Clock	שעון
 Clock on the dock	שעון בתחנת העגינה
+Clock size	גודל השעון
 Clock while music plays	שעון בזמן נגינת מוזיקה
 Close	סגור
 Close after leaving	סגירה אחרי יציאה
@@ -120,6 +126,7 @@ Couldn't save the picture: {}	לא ניתן היה לשמור את התמונה:
 Counts an app's new notifications on its icon	סופר את ההודעות החדשות של יישום על הסמל שלו
 Ctrl+Print Screen	Ctrl+Print Screen
 Ctrl+Shift+S	Ctrl+Shift+S
+Ctrl+Shift+Space	Ctrl+Shift+רווח
 Ctrl+Space	Ctrl+רווח
 DISK	דיסק
 Daily	יומי
@@ -127,12 +134,16 @@ Data & about	נתונים ואודות
 Data folder	תיקיית הנתונים
 Data usage	שימוש בנתונים
 Date and time	תאריך ושעה
+Date on the island's clock	התאריך בשעון האי
+Day and month	יום וחודש
 Default apps	יישומי ברירת מחדל
 Delete it?	למחוק?
 Delete settings and history too	מחק גם הגדרות והיסטוריה
 Desktop PCs only	למחשבים שולחניים בלבד
+Device Manager	מנהל ההתקנים
 Disconnect	התנתק
 Disconnected	מנותק
+Disk Management	ניהול דיסקים
 Display	תצוגה
 Down and up beside the icon, every second	הורדה והעלאה ליד הסמל, בכל שנייה
 Drag all	גרור הכול
@@ -149,8 +160,10 @@ End	סיים
 End task	סיים משימה
 Energy saver	חיסכון באנרגיה
 Enter opens  ·  Ctrl+Enter shows the folder  ·  Esc closes	Enter פותח  ·  Ctrl+Enter מציג את התיקייה  ·  Esc סוגר
+Environment variables	משתני סביבה
 Events from the calendars you use	אירועים מלוחות השנה שבהם אתה משתמש
 Every screen	כל המסכים
+Export	ייצוא
 Extend	הרחב
 Fetched from LRCLIB using only the song title and artist	מתקבלות מ-LRCLIB לפי שם השיר והאמן בלבד
 File shelf	מדף קבצים
@@ -175,6 +188,7 @@ Found 1 event in {} ✓	נמצא אירוע אחד ב-{} ✓
 Found {} events in {} ✓	נמצאו {} אירועים ב-{} ✓
 Frequent	תכופים
 From the section you switch "Daily" on for in the Wallpapers tab	מהקטגוריה שבה הפעלת "יומי" בכרטיסיית תמונות הרקע
+From the top	מלמעלה
 Full over maximised windows	מלא מעל חלונות מוגדלים
 Full width	רוחב מלא
 GPU	GPU
@@ -190,6 +204,7 @@ GitHub couldn't be asked	לא ניתן היה לפנות ל-GitHub
 Glass	זכוכית
 Google Calendar, Outlook or Todoist, by their secret link	Google Calendar, ‏Outlook או Todoist, לפי הקישור הסודי שלהם
 Graphite	גרפיט
+Group Policy	מדיניות קבוצתית
 Hang from the edge like the notch, or float above it	תלויה מהקצה כמו האי, או צפה מעליו
 Hanging	תלוי
 Hanging joins the top edge like a laptop notch	תלוי מתחבר לקצה העליון כמו מגרעת במסך של מחשב נייד
@@ -201,6 +216,7 @@ Hide in fullscreen	הסתר במסך מלא
 Hide the dock	הסתר את תחנת העגינה
 Hides Windows' taskbar while on. Right-click the dock for Show Windows taskbar.	מסתיר את שורת המשימות של Windows. לחיצה ימנית על תחנת העגינה מציגה אותה.
 Hold it down and drag	החזק לחוץ וגרור
+Hover	ריחוף
 How fast the dock moves	באיזו מהירות תחנת העגינה זזה
 How large the app icons are	גודל סמלי היישומים
 How long the pointer rests before it opens	כמה זמן המצביע צריך להישאר לפני שהאי נפתח
@@ -208,9 +224,11 @@ How long volume, caps lock… popups stay	כמה זמן נשארים חלונו�
 How quickly the island opens and closes	באיזו מהירות האי נפתח ונסגר
 How thick the dock is	עובי תחנת העגינה
 How thick the line is over maximised windows	עובי הקו מעל חלונות מוגדלים
+IME mode	מצב IME
 Icon size	גודל סמלים
 Icon zoom	הגדלת סמלים
 Icons grow under the pointer	סמלים גדלים מתחת למצביע
+Icons on a side dock	סמלים בדוק צדדי
 Images	תמונות
 In Explorer and on the desktop; arrow keys go on, Space or Esc closes	בסייר הקבצים ובשולחן העבודה; מקשי החצים עוברים הלאה, רווח או Esc סוגרים
 In {} days	בעוד {} ימים
@@ -240,6 +258,7 @@ Keep password copies	שמור העתקות של סיסמאות
 Keep pill	השאר גלולה
 Keep room for the island	שמור מקום לאי
 Keep what you copy	שמור את מה שאתה מעתיק
+Keeps the clock pill visible even when a fullscreen app is open	שומר את גלולת השעון גלויה גם כשיישום במסך מלא פתוח
 Kept in the Tools tab	נשמר בכרטיסיית הכלים
 Keyboard language	שפת המקלדת
 Language	שפה
@@ -256,6 +275,7 @@ Line on Show desktop	קו ב"הצג את שולחן העבודה"
 Links	קישורים
 Live captions	כתוביות חיות
 Loading controls…	טוען פקדים…
+Local Security Policy	מדיניות אבטחה מקומית
 Location	מיקום
 Lock screen	מסך נעילה
 Look for updates	חפש עדכונים
@@ -265,6 +285,7 @@ Looking…	מחפש…
 Looking… Windows may ask for your location first	מחפש… ייתכן ש-Windows יבקש קודם את המיקום שלך
 Lower shows more of what is behind the island and the dock	ערך נמוך יותר מראה יותר ממה שמאחורי האי ותחנת העגינה
 Lyrics and colours while something plays	מילים וצבעים בזמן שמשהו מתנגן
+Lyrics on closed island	מילים באי הסגורה
 Magnifier	זכוכית מגדלת
 Main screen	המסך הראשי
 Make it…	המר ל…
@@ -296,12 +317,14 @@ Music	מוזיקה
 Muted	מושתק
 Muted apps	יישומים מושתקים
 NET	רשת
+NPU	NPU
 Narrator	קריין
 Nature	טבע
 Nearby sharing	שיתוף בקרבת מקום
 Needs Office or LibreOffice (free)	נדרש Office או LibreOffice (חינמי)
 Needs a password: opening Windows' Wi-Fi list	נדרשת סיסמה: פותח את רשימת ה-Wi-Fi של Windows
 Network and internet	רשת ואינטרנט
+Network connections	חיבורי רשת
 Network on the dock	רשת בתחנת העגינה
 Network speed always shown	מהירות הרשת מוצגת תמיד
 Never	אף פעם
@@ -338,6 +361,8 @@ Not converted	לא הומר
 Not converted: {}	לא הומר: {}
 Not converted: {} and {} more	לא הומרו: {} ועוד {}
 Not read yet	עדיין לא נקרא
+Not saved. PixelPerch can't write to its folder: {}	לא נשמר. PixelPerch לא יכול לכתוב לתיקייה שלו: {}
+Not saved. There is a mistake in config.toml.	לא נשמר. יש שגיאה ב-config.toml.
 Not set up	לא הוגדר
 Not supported on this Windows build	לא נתמך בגרסת Windows זו
 Not there now	לא נמצא כרגע
@@ -366,12 +391,13 @@ Office couldn't be started	לא ניתן היה להפעיל את Office
 Office couldn't convert that file	Office לא הצליח להמיר את הקובץ
 Office took too long	Office לקח יותר מדי זמן
 On	מופעל
-On GitHub, every 10 minutes; they are installed when you say so	ב-GitHub, כל 10 דקות; הם מותקנים רק כשתבקש
+On GitHub, every hour; they are installed when you say so	ב-GitHub, כל שעה; הם מותקנים רק כשתבקש
 On the closed island, between the cover and the bars	באי הסגור, בין העטיפה לפסים
 On the island, 10 minutes before each one starts	באי, 10 דקות לפני תחילת כל אחד
 On the left, under “Settings for my calendars”, pick a calendar.	בצד שמאל, תחת "Settings for my calendars", בחר לוח שנה.
 One moment	רגע אחד
 Only icons on the buttons	סמלים בלבד על הלחצנים
+Only open apps	פתוחים בלבד
 Only read: PixelPerch never changes your calendar.	קריאה בלבד: PixelPerch לעולם לא משנה את לוח השנה שלך.
 Only that screen's	רק של אותו מסך
 Opacity	אטימות
@@ -385,12 +411,16 @@ Open config file	פתח את קובץ התצורה
 Open corners	פינות במצב פתוח
 Open data folder	פתח את תיקיית הנתונים
 Open height	גובה במצב פתוח
+Open island	פתח אי
+Open island key	מקש לפתיחת האי
 Open network	רשת פתוחה
 Open width	רוחב במצב פתוח
 Open {}	פתח את {}
 Opens Windows' search	פותח את החיפוש של Windows
+Opens or closes the island from any app	פותח או סוגר את האי מכל אפליקציה
 Opens the Search tab from any app	פותח את כרטיסיית החיפוש מכל יישום
 Or copy a website's link or a program's path, then press Paste link.	או העתק קישור לאתר או נתיב של תוכנה, ולאחר מכן לחץ על "הדבק קישור".
+Other screen	מסך אחר
 Over maximised windows	מעל חלונות מוגדלים
 PC screen only	מסך המחשב בלבד
 Paired	מותאם
@@ -412,18 +442,22 @@ PixelPerch is running	PixelPerch פועל
 PixelPerch is still in use: {}	PixelPerch עדיין בשימוש: {}
 PixelPerch is still running and couldn't be closed: {}	PixelPerch עדיין פועל ולא ניתן היה לסגור אותו: {}
 PixelPerch isn't in that folder any more	PixelPerch כבר לא נמצא בתיקייה זו
-PixelPerch needs Windows 10 version 2004 or later.	PixelPerch דורש Windows 10 גרסה 2004 ואילך.
+PixelPerch needs Windows 11, or Windows 10 version 2004 or later.	PixelPerch דורש Windows 11, או Windows 10 גרסה 2004 ואילך.
 PixelPerch's controls on the island, or Windows' quick settings	הפקדים של PixelPerch באי, או ההגדרות המהירות של Windows
 PixelPerch's own dock	תחנת העגינה של PixelPerch
+Player doesn't report progress	הנגן אינו מדווח על התקדמות
 Player to follow	נגן למעקב
+Point at the closed island, or click it	הצבע על האי הסגור, או לחץ עליו
 Pop up when Windows' banners are off	הצג גם כשהבאנרים של Windows כבויים
 Popup time	משך החלון הקופץ
 Popups	חלונות קופצים
 Power and battery	צריכת חשמל וסוללה
+Power plans	תוכניות צריכת חשמל
 Press Enter to save	הקש Enter כדי לשמור
 Preview files with Space	תצוגה מקדימה של קבצים עם רווח
 Printers and scanners	מדפסות וסורקים
 Privacy and security	פרטיות ואבטחה
+Programs and Features	תוכניות ותכונות
 Project	הקרנה
 Project page	דף הפרויקט
 Push the pointer against the edge to bring the dock back	דחוף את המצביע אל הקצה כדי להחזיר את תחנת העגינה
@@ -445,12 +479,15 @@ Remove PixelPerch from this PC?	להסיר את PixelPerch ממחשב זה?
 Removing. Windows may ask for your permission…	מסיר. ייתכן ש-Windows יבקש את הרשאתך…
 Rest the pointer on the island at the top of the screen to open it. It starts with Windows; that and everything else is in its Settings.	השאר את המצביע על האי בראש המסך כדי לפתוח אותו. הוא מופעל עם Windows; את זה ואת כל השאר אפשר לשנות בהגדרות שלו.
 Restart	הפעל מחדש
+Restore	שחזור
+Restore and restart	שחזור והפעלה מחדש
 Right	ימין
 Rose	ורד
 Same as Windows	כמו ב-Windows
 Saved as {}	נשמר בשם {}
 Saved just now	נשמר כרגע
 Saved {} ago	נשמר לפני {}
+Saved. Anyone who has the file can read the notes in it.	נשמר. כל מי שהקובץ אצלו יכול לקרוא את הפתקים שבו.
 Say Yes when Windows asks	לחץ "כן" כש-Windows ישאל
 Screen	מסך
 Screen time	זמן מסך
@@ -471,6 +508,7 @@ Setting up	מגדיר
 Settings	הגדרות
 Settings and clipboard history live here	ההגדרות והיסטוריית לוח ההעתקה נשמרות כאן
 Settings error	שגיאה בהגדרות
+Settings, notes, tasks and reminders in one file	הגדרות, פתקים, משימות ותזכורות בקובץ אחד
 Shape	צורה
 Show Windows taskbar	הצג את שורת המשימות של Windows
 Show Windows' taskbar	הצג את שורת המשימות של Windows
@@ -479,9 +517,10 @@ Show hidden icons	הצג סמלים מוסתרים
 Show it	הצג
 Show notch	הצג את האי
 Show notifications	הצג הודעות
+Show the current line on the closed island while playing	הצגת השורה הנוכחית באי הסגורה בזמן הניגון
 Show tray icon	הצג סמל במגש המערכת
 Showers	ממטרים
-Shows the active input language; a click switches	מציג את שפת הקלט הפעילה; לחיצה מחליפה אותה
+Shown beside the time; Windows means your short date	מוצג לצד השעה; Windows פירושו התאריך הקצר שלך
 Shows when it's muted or in use; a click opens its settings	מוצג כשהוא מושתק או בשימוש; לחיצה פותחת את ההגדרות שלו
 Shrink to a thin line so it never covers tabs	התכווץ לקו דק כדי לא להסתיר כרטיסיות
 Side	צד
@@ -492,12 +531,14 @@ Solid when closed	אטום במצב סגור
 Some files are still in use: {}	חלק מהקבצים עדיין בשימוש: {}
 Song title on the closed island	שם השיר באי הסגור
 Sound	קול
+Sound devices	התקני שמע
 Sound on the dock	קול בתחנת העגינה
 Sound output	פלט קול
 Space	חלל
 Space between an island dock and the screen edge	המרווח בין תחנת עגינה צפה לקצה המסך
 Speakers	רמקולים
 Start	התחל
+Start at the top and add below, or centred along the side	להתחיל מלמעלה ולהוסיף מתחת, או למרכז לאורך הצד
 Start button	לחצן התחל
 Start on the dock	התחל בתחנת העגינה
 Start settings	הגדרות התחל
@@ -511,6 +552,7 @@ Storage	אחסון
 Sunset	שקיעה
 Support PixelPerch	תמוך ב-PixelPerch
 Synced lyrics	מילים מסונכרנות
+System properties	מאפייני מערכת
 Tabs	כרטיסיות
 Task Manager	מנהל המשימות
 Task Manager order	סדר במנהל המשימות
@@ -536,6 +578,8 @@ That picture couldn't be written	לא ניתן היה לשמור את התמונ
 That time is over	הזמן הזה כבר עבר
 The AI tab is full: hide one to add another.	כרטיסיית הבינה המלאכותית מלאה: הסתר אחד כדי להוסיף אחר.
 The Windows logo in your accent colour, or in Windows' blue	הסמל של Windows בצבע ההדגשה שלך, או בכחול של Windows
+The backup couldn't be restored. Nothing was changed.	לא ניתן היה לשחזר את הגיבוי. דבר לא השתנה.
+The backup couldn't be saved.	לא ניתן היה לשמור את הגיבוי.
 The clipboard has no link or program path.	אין בלוח ההעתקה קישור או נתיב של תוכנה.
 The closed island stays a thin line; hover it to see the music	האי הסגור נשאר קו דק; רחף מעליו כדי לראות את המוזיקה
 The dock sits in the middle of this edge	תחנת העגינה ממוקמת באמצע הקצה הזה
@@ -568,8 +612,10 @@ This file can't be read: {}	לא ניתן לקרוא את הקובץ: {}
 This file couldn't be converted	לא ניתן היה להמיר את הקובץ
 This file isn't whole ({} names)	הקובץ אינו שלם ({} שמות)
 This is PixelPerch {}	זוהי גרסה {} של PixelPerch
+This is no PixelPerch backup, or it is damaged.	זה אינו גיבוי של PixelPerch, או שהוא פגום.
 This is the newest	זו הגרסה העדכנית ביותר
 This needs Microsoft Office or LibreOffice	לשם כך נדרש Microsoft Office או LibreOffice
+This replaces your settings, notes, tasks and reminders.	הפעולה מחליפה את ההגדרות, הפתקים, המשימות והתזכורות שלך.
 Thunderstorm	סופת רעמים
 Time's up	הזמן נגמר
 Timer	טיימר
@@ -623,6 +669,7 @@ Wallpaper	תמונת רקע
 Wallpapers	תמונות רקע
 Weather	מזג אוויר
 Website	אתר אינטרנט
+Weekday	יום בשבוע
 What drops down from the island	מה יורד מהאי
 What the closed island shows	מה האי הסגור מציג
 What you copy, kept for later	מה שאתה מעתיק, שמור לאחר כך
@@ -632,8 +679,10 @@ When nothing is playing	כששום דבר לא מתנגן
 When several apps have music, the island shows this one	כשכמה יישומים מנגנים מוזיקה, האי מציג את זה
 Where PixelPerch goes	לאן PixelPerch יותקן
 Where things are kept, and the version	איפה הדברים נשמרים, והגרסה
+Whether a Chinese, Japanese or Korean keyboard types its own letters or English	האם מקלדת סינית, יפנית או קוריאנית כותבת באותיות שלה או באנגלית
 Which assistants the AI tab shows	אילו עוזרים מוצגים בכרטיסיית הבינה המלאכותית
 Which monitor shows the island	באיזה צג האי מוצג
+Which one?	איזה מהם?
 Which tabs the open island has, and their keys	אילו כרטיסיות יש באי הפתוח, ומקשי הקיצור שלהן
 While something plays	בזמן שמשהו מתנגן
 Wi-Fi	Wi-Fi
@@ -658,6 +707,7 @@ Windows didn't change the mobile hotspot	Windows לא שינה את הנקודה
 Windows didn't take the certificate	Windows לא קיבל את האישור
 Windows didn't take the picture	Windows לא קיבל את התמונה
 Windows didn't turn {} on	Windows לא הפעיל את {}
+Windows features	תכונות Windows
 Windows go under the dock	חלונות נכנסים מתחת לתחנת העגינה
 Windows has no support for this file's format	Windows לא תומך בפורמט של הקובץ
 Windows hasn't found your Bluetooth devices. If its own Bluetooth page keeps searching too, Windows can look for the problem.	Windows לא מצא את התקני ה-Bluetooth שלך. אם גם דף ה-Bluetooth שלו ממשיך לחפש, Windows יכול לאתר את הבעיה.
@@ -665,6 +715,7 @@ Windows kept {} on	Windows השאיר את {} מופעל
 Windows notifications in the island	הודעות Windows באי
 Windows refused the change	Windows דחה את השינוי
 Windows refused the change ({})	Windows דחה את השינוי ({})
+Windows tool	כלי של Windows
 Windows' folder wasn't found	התיקייה של Windows לא נמצאה
 Windows' picture support is missing	התמיכה של Windows בתמונות חסרה
 Windows' search isn't running, so files are left out	החיפוש של Windows לא פועל, ולכן קבצים לא נכללים
@@ -703,7 +754,7 @@ under 1 min	פחות מדקה
 {} h {} min	{} שע' {} דק'
 {} is out of range	{} מחוץ לטווח
 {} is ready	{} מוכן
-{} is taken by another app. Pick other keys in Settings, Tabs.	{} תפוס על ידי יישום אחר. בחר מקשים אחרים בהגדרות, כרטיסיות.
+{} is taken by another app. Pick other keys in Settings.	{} תפוס על ידי יישום אחר. בחר מקשים אחרים בהגדרות.
 {} min	{} דק'
 {} more, scroll here	עוד {}, גלול כאן
 {} on the shelf	{} על המדף
@@ -718,38 +769,39 @@ under 1 min	פחות מדקה
 {}d	{} ימ'
 {}h	{} שע'
 {}m	{} דק'
-Apps	אפליקציות
 Add app	הוסף אפליקציה
-No apps yet	אין אפליקציות עדיין
+Add folder	הוסף תיקייה
+Apps	אפליקציות
 Back	חזרה
-No apps found	לא נמצאו אפליקציות
-New folder	תיקייה חדשה
-Search apps	חיפוש אפליקציות
-Hide desktop icons	הסתר סמלי שולחן עבודה
-Hide the desktop icons; the shortcut below toggles them too	מסתיר את סמלי שולחן העבודה; הקיצור למטה מחליף אותם גם כן
-Desktop icons key	מקש סמלי שולחן עבודה
-Shows or hides the desktop icons from any app	מציג או מסתיר את סמלי שולחן העבודה מכל אפליקציה
-Reduce motion	צמצום תנועה
-Turn off most animations, besides Windows' animation setting	מכבה את רוב ההנפשות, בנוסף להגדרת ההנפשות של Windows
+Copy code	העתק קוד
 Ctrl+Alt+D	Ctrl+Alt+D
 Ctrl+Alt+H	Ctrl+Alt+H
-Add folder	הוסף תיקייה
-Icons per row	סמלים בשורה
-How many app icons fit in a row; Auto follows the width	כמה סמלי אפליקציות נכנסים בשורה; אוטומטי לפי הרוחב
-Copy code	העתק קוד
+Desktop icons key	מקש סמלי שולחן עבודה
 Down offset	היסט למטה
 Empty the Recycle Bin?	לרוקן את סל המיחזור?
 Find my town by network	מצא את העיר שלי לפי הרשת
+Hide desktop icons	הסתר סמלי שולחן עבודה
 Hide from screen capture	הסתר מצילומי מסך
+Hide the desktop icons; the shortcut below toggles them too	מסתיר את סמלי שולחן העבודה; הקיצור למטה מחליף אותם גם כן
+How many app icons fit in a row; Auto follows the width	כמה סמלי אפליקציות נכנסים בשורה; אוטומטי לפי הרוחב
+Icons per row	סמלים בשורה
 Keeps the island out of screenshots and recordings	שומר על האי מחוץ לצילומי מסך והקלטות
 Lunar date and solar terms	תאריך ירחי ומונדי שמש
 Moves the island from the centre of the screen	מזיז את האי ממרכז המסך
+New folder	תיקייה חדשה
+No apps found	לא נמצאו אפליקציות
+No apps yet	אין אפליקציות עדיין
 OLED pixel shift	הזזת פיקסלים ל-OLED
 Recycle Bin	סל המיחזור
+Reduce motion	צמצום תנועה
 Scales the whole island	משנה את גודל האי כולו
+Search apps	חיפוש אפליקציות
+Shows or hides the desktop icons from any app	מציג או מסתיר את סמלי שולחן העבודה מכל אפליקציה
+Shows the active input language; a click switches	מציג את שפת הקלט הפעילה; לחיצה מחליפה אותה
 Sideways offset	היסט הצידה
 Slowly moves the closed island by a pixel or two to protect OLED screens	מזיז לאט את האי הסגור בפיקסל או שניים להגנה על מסכי OLED
 The small line under the day	השורה הקטנה מתחת ליום
+Turn off most animations, besides Windows' animation setting	מכבה את רוב ההנפשות, בנוסף להגדרת ההנפשות של Windows
 Weather service	שירות מזג אוויר
 When no town is typed, guess it from the internet address	כשאין עיר מוקלדת, נחש אותה לפי כתובת האינטרנט
 Where the Widgets tab gets its weather; nmc.cn is best in China	מאיפה לשונית הווידג'טים מקבלת מזג אוויר; nmc.cn טוב ביותר בסין

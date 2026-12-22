@@ -248,6 +248,10 @@ pub struct Live {
     /// The song and who sings it, for the wider closed island.
     pub title: String,
     pub artist: String,
+    /// Current synced lyric line for the closed island, when enabled.
+    pub lyric: Option<String>,
+    /// Delay until the next lyric timestamp (ms), for a one-shot redraw.
+    pub next_lyric_ms: Option<u32>,
 }
 
 #[cfg(test)]

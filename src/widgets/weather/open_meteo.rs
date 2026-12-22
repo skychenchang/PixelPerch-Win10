@@ -5,6 +5,8 @@ use serde_json::Value;
 
 use super::super::sky::Sky;
 use super::{DAYS, DayAhead, Report, Trouble, number, parse_day};
+use crate::events::{AppEvent, EventSender};
+use crate::log;
 use crate::net::{Net, url_encode};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +15,70 @@ struct Geo {
     country: String,
     lat: f64,
     lon: f64,
+}
+
+/// How many places of one name are asked for.
+const MOST_PLACES: usize = 20;
+
+/// A place found, and where it is: its county, region and country, as far
+/// as they are known.
+#[derive(Clone, Debug, PartialEq)]
+struct Hit {
+    geo: Geo,
+    county: String,
+    region: String,
+    country: String,
+}
+
+impl Hit {
+    /// "Ontario, Canada", with the county too when `long`.
+    fn whereabouts(&self, long: bool) -> String {
+        let county = if long { self.county.as_str() } else { "" };
+        [county, &self.region, &self.country].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Whether `rest` ("Ontario, Canada", "texas", "US") says it is this one.
+    fn is_in(&self, rest: &str) -> bool {
+        let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+        let names = [&self.county, &self.region, &self.country, &self.geo.country];
+        same(rest, &self.whereabouts(false)) || same(rest, &self.whereabouts(true)) || rest.split(',').all(|part| names.iter().any(|n| same(part, n)))
+    }
+}
+
+/// The places in the service's answer, best match first.
+fn parse_hits(v: &Value) -> Vec<Hit> {
+    let hits = v.get("results").and_then(Value::as_array).into_iter().flatten();
+    hits.filter_map(|h| {
+        let text = |key| h.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let name = h.get("name")?.as_str()?.trim().to_string();
+        if name.is_empty() {
+            return None;
+        }
+        let geo = Geo {
+            name,
+            country: h.get("country_code").and_then(Value::as_str).unwrap_or("").trim().to_uppercase(),
+            lat: h.get("latitude")?.as_f64()?,
+            lon: h.get("longitude")?.as_f64()?,
+        };
+        Some(Hit { geo, county: text("admin2"), region: text("admin1"), country: text("country") })
+    })
+    .collect()
+}
+
+/// What to call each of `hits` so that they can be told apart, starting with
+/// `asked` as typed: it is looked up again by that name. One that can't be
+/// told from another before it is left out.
+fn labels(asked: &str, hits: &[Hit]) -> Vec<String> {
+    let twice = |h: &Hit| hits.iter().filter(|o| o.whereabouts(false) == h.whereabouts(false)).count() > 1;
+    let mut out: Vec<String> = Vec::new();
+    for h in hits {
+        let at = h.whereabouts(twice(h));
+        let label = if at.is_empty() { asked.to_string() } else { format!("{asked}, {at}") };
+        if !out.contains(&label) {
+            out.push(label);
+        }
+    }
+    out
 }
 
 /// WMO weather codes, as Open-Meteo uses them.
@@ -35,26 +101,39 @@ pub fn wmo(code: u64) -> (Sky, &'static str) {
     }
 }
 
-fn pick_place(v: &Value, asked: &str) -> Option<Geo> {
-    let list = v.get("results")?.as_array()?;
-    let q = asked.trim().to_lowercase();
-    let mut best: Option<&Value> = None;
-    for item in list {
-        let Some(name) = item.get("name").and_then(Value::as_str) else { continue };
-        if name.trim().to_lowercase() == q {
-            best = Some(item);
-            break;
-        }
-        if best.is_none() {
-            best = Some(item);
+fn search(net: &Net, name: &str, most: usize) -> Option<Vec<Hit>> {
+    let find = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count={most}&language=en&format=json", url_encode(name));
+    net.json(&find).ok().flatten().map(|v| parse_hits(&v))
+}
+
+/// The one place `asked` means: "London", or "London, Ontario, Canada" as
+/// chosen from `find`'s list.
+fn locate(net: &Net, asked: &str) -> Result<Geo, Trouble> {
+    let asked = asked.trim();
+    if let Some((name, rest)) = asked.split_once(',').filter(|(n, r)| !n.trim().is_empty() && !r.trim().is_empty()) {
+        if let Some(hits) = search(net, name.trim(), MOST_PLACES)
+            && let Some(h) = hits.into_iter().find(|h| h.is_in(rest))
+        {
+            return Ok(h.geo);
         }
     }
-    let item = best?;
-    let name = item.get("name")?.as_str()?.trim().to_string();
-    let country = item.get("country_code").and_then(Value::as_str).unwrap_or("").trim().to_uppercase();
-    let lat = item.get("latitude")?.as_f64()?;
-    let lon = item.get("longitude")?.as_f64()?;
-    (!name.is_empty()).then_some(Geo { name, country, lat, lon })
+    let Some(hits) = search(net, asked, 5) else { return Err(Trouble::Offline) };
+    let q = asked.to_lowercase();
+    let best = hits.iter().find(|h| h.geo.name.trim().to_lowercase() == q).or_else(|| hits.first());
+    best.map(|h| h.geo.clone()).ok_or(Trouble::NoSuchPlace)
+}
+
+/// Looks for the places called `asked` in the background; `AppEvent::Places`
+/// brings what to call each (none when it couldn't be asked).
+pub fn find(asked: String, tx: EventSender) {
+    crate::net::spawn("places", move || {
+        let found = Net::new().ok().and_then(|net| search(&net, &asked, MOST_PLACES)).unwrap_or_else(|| {
+            log::debug("looking for a place failed");
+            Vec::new()
+        });
+        let names = labels(&asked, &found);
+        tx.send(AppEvent::Places { asked, names });
+    });
 }
 
 fn parse_report(geo: &Geo, v: &Value) -> Option<Report> {
@@ -92,12 +171,7 @@ fn parse_report(geo: &Geo, v: &Value) -> Option<Report> {
 }
 
 pub fn look_up(net: &Net, asked: &str) -> Result<Report, Trouble> {
-    let find = format!(
-        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=5&language=en&format=json",
-        url_encode(asked.trim())
-    );
-    let found = net.json(&find).map_err(|_| Trouble::Offline)?.ok_or(Trouble::Offline)?;
-    let Some(geo) = pick_place(&found, asked) else { return Err(Trouble::NoSuchPlace) };
+    let geo = locate(net, asked)?;
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={:.4}&longitude={:.4}\
          &current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m\
@@ -114,15 +188,42 @@ mod tests {
     use super::*;
     use crate::calendar::dates::Day;
 
+    fn hit(county: &str, region: &str, country: &str, code: &str) -> Hit {
+        Hit { geo: Geo { name: "London".into(), country: code.into(), lat: 51.5, lon: -0.12 }, county: county.into(), region: region.into(), country: country.into() }
+    }
+
     #[test]
-    fn geocoding_prefers_an_exact_name() {
+    fn places_of_one_name_are_told_apart_and_found_again_by_what_they_were_called() {
+        let hits = [
+            hit("Greater London", "England", "United Kingdom", "GB"),
+            hit("", "Ontario", "Canada", "CA"),
+            hit("Laurel", "Kentucky", "United States", "US"),
+            hit("Pope", "Kentucky", "United States", "US"),
+            hit("Pope", "Kentucky", "United States", "US"),
+        ];
+        let names = labels("London", &hits);
+        assert_eq!(
+            names,
+            ["London, England, United Kingdom", "London, Ontario, Canada", "London, Laurel, Kentucky, United States", "London, Pope, Kentucky, United States"]
+        );
+        for (i, name) in names.iter().enumerate() {
+            let rest = name.split_once(',').unwrap().1;
+            assert_eq!(hits.iter().position(|h| h.is_in(rest)), Some(i), "{name}");
+        }
+        assert!(hits[1].is_in("ontario") && hits[1].is_in(" CA") && !hits[0].is_in("Ontario"));
+        assert_eq!(labels("Atlantis", &[hit("", "", "", "")]), ["Atlantis"]);
+    }
+
+    #[test]
+    fn geocoding_answers_a_place_by_its_country_and_code() {
         let v = serde_json::json!({ "results": [
             { "name": "Changsha County", "country_code": "CN", "latitude": 1.0, "longitude": 2.0 },
             { "name": "Changsha", "country_code": "CN", "latitude": 28.2, "longitude": 112.9 }
         ]});
-        let geo = pick_place(&v, "changsha").unwrap();
-        assert_eq!((geo.name.as_str(), geo.country.as_str()), ("Changsha", "CN"));
-        assert_eq!(pick_place(&serde_json::json!({"results": []}), "x"), None);
+        let hits = parse_hits(&v);
+        assert_eq!(hits.len(), 2);
+        assert_eq!((hits[1].geo.name.as_str(), hits[1].geo.country.as_str()), ("Changsha", "CN"));
+        assert!(parse_hits(&serde_json::json!({"results": []})).is_empty());
     }
 
     #[test]

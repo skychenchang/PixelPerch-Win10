@@ -1,5 +1,7 @@
-//! The keyboard language on the dock (#21). It shows the active input
-//! language; a click lists every installed layout to pick from.
+//! The keyboard language on the dock (#21). It shows only when there is
+//! more than one to switch between; a click lists them to pick from.
+
+use std::collections::HashSet;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Globalization::{GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO639LANGNAME2, LOCALE_SISO3166CTRYNAME, LOCALE_SLOCALIZEDDISPLAYNAME};
@@ -10,20 +12,19 @@ use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORSESSION, TF_PROFILETYPE_KEYBOARDLAYOUT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
-use windows::Win32::UI::Input::Ime::{IME_CMODE_NATIVE, ImmGetDefaultIMEWnd};
+use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_IME_CONTROL, WM_INPUTLANGCHANGEREQUEST};
 use windows::Win32::UI::Shell::SHLoadIndirectString;
 use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, Result};
 
 use crate::log;
 
-/// What the dock shows: Chinese input mode ("中"/"英"), or the language over
-/// its region as Windows' taskbar does.
+/// What the dock shows: the language over its region, as Windows' taskbar does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LangLabel {
-    /// Three letters such as "ENG", or one character such as "中".
+    /// Three letters, such as "ENG".
     pub lang: String,
-    /// Two letters such as "IN"; empty for Chinese input mode or when Windows gives none.
+    /// Two letters, such as "IN"; empty when Windows gives none.
     pub region: String,
 }
 
@@ -46,62 +47,6 @@ pub fn label(lang: &str, region: &str) -> Option<LangLabel> {
     (!lang.is_empty()).then(|| LangLabel { lang, region: region.trim().to_uppercase() })
 }
 
-/// IMC_GETCONVERSIONMODE from IMM; the windows crate currently omits it.
-const IMC_GETCONVERSIONMODE: usize = 1;
-/// The query only feeds a visual label; don't hold the UI thread on a busy IME.
-const IME_QUERY_TIMEOUT_MS: u32 = 50;
-
-/// Whether `hkl` uses a Chinese language ID.
-fn is_chinese(hkl: isize) -> bool {
-    lang_id(hkl) & 0x03FF == 0x0004
-}
-
-/// Windows' Chinese input-mode label: native mode is "中", otherwise "英".
-fn chinese_label(conversion_mode: u32) -> LangLabel {
-    LangLabel {
-        lang: if conversion_mode & IME_CMODE_NATIVE.0 != 0 { "中" } else { "英" }.into(),
-        region: String::new(),
-    }
-}
-
-/// The dock label for `hkl`, using the IME's conversion mode when available.
-fn label_for(hkl: isize, conversion_mode: Option<u32>) -> Option<LangLabel> {
-    if is_chinese(hkl) {
-        if let Some(mode) = conversion_mode {
-            return Some(chinese_label(mode));
-        }
-    }
-    label(&locale_info(hkl, LOCALE_SISO639LANGNAME2)?, &locale_info(hkl, LOCALE_SISO3166CTRYNAME).unwrap_or_default())
-}
-
-#[cfg(any(windows, test))]
-/// The default IME window's conversion mode for `window`: `None` when this is
-/// not a Chinese layout, no IME window exists, or the bounded query fails.
-fn conversion_mode(window: HWND, hkl: isize) -> Option<u32> {
-    if !is_chinese(hkl) {
-        return None;
-    }
-    // SAFETY: plain handle query; the handle is not owned or freed here.
-    let ime = unsafe { ImmGetDefaultIMEWnd(window) };
-    if ime.is_invalid() {
-        return None;
-    }
-    let mut mode = 0usize;
-    // SAFETY: `mode` outlives the call, and the timeout bounds a busy IME's delay.
-    let ok = unsafe {
-        SendMessageTimeoutW(
-            ime,
-            WM_IME_CONTROL,
-            WPARAM(IMC_GETCONVERSIONMODE),
-            LPARAM(0),
-            SMTO_ABORTIFHUNG,
-            IME_QUERY_TIMEOUT_MS,
-            Some(&mut mode),
-        )
-    };
-    (ok.0 != 0).then_some(mode as u32)
-}
-
 /// Shown whenever switched on and Windows reports a current keyboard layout.
 /// A single input method is still useful feedback (for example "中" or "英").
 pub fn worth_showing(on: bool, layouts: usize) -> bool {
@@ -110,7 +55,23 @@ pub fn worth_showing(on: bool, layouts: usize) -> bool {
 
 /// How many keyboard layouts are installed.
 pub fn layouts() -> usize {
-    unsafe { GetKeyboardLayoutList(None) }.max(0) as usize
+    installed_hkls().len()
+}
+
+/// Windows can repeat a handle (#237). Its low word alone identifies only the language.
+fn dedupe_hkls(mut hkls: Vec<isize>) -> Vec<isize> {
+    let mut seen = HashSet::new();
+    hkls.retain(|hkl| seen.insert(*hkl));
+    hkls
+}
+
+fn installed_hkls() -> Vec<isize> {
+    // SAFETY: size the buffer for the full list, including repeats.
+    let count = unsafe { GetKeyboardLayoutList(None) }.max(0) as usize;
+    let mut all = vec![HKL::default(); count];
+    let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) }.max(0) as usize;
+    all.truncate(n);
+    dedupe_hkls(all.into_iter().map(|h| h.0 as isize).collect())
 }
 
 /// The layout typed in the window in front (all windows by default).
@@ -121,23 +82,81 @@ pub fn current_hkl() -> isize {
 
 /// The language typed in the window in front.
 pub fn current() -> Option<LangLabel> {
-    // SAFETY: plain window and thread queries.
-    unsafe {
-        let front = GetForegroundWindow();
-        let hkl = GetKeyboardLayout(GetWindowThreadProcessId(front, None)).0 as isize;
-        label_for(hkl, conversion_mode(front, hkl))
+    label(&locale_info(current_hkl(), LOCALE_SISO639LANGNAME2)?, &locale_info(current_hkl(), LOCALE_SISO3166CTRYNAME).unwrap_or_default())
+}
+
+/// The language typed in front, with a Chinese layout's input mode as
+/// "中"/"英" on the language button itself (as before the separate IME item).
+pub fn current_with_mode() -> Option<LangLabel> {
+    let hkl = current_hkl();
+    if lang_id(hkl) & 0x3FF == CHINESE
+        && let Some(mode) = ime_mode()
+    {
+        return Some(LangLabel { lang: mode.into(), region: String::new() });
+    }
+    current()
+}
+
+/// What the input method in front types now (#274): its own letters or
+/// English, as Windows' taskbar shows it. `None` for a layout without one,
+/// or when the app in front can't be asked.
+pub fn ime_mode() -> Option<&'static str> {
+    const IMC_GETCONVERSIONMODE: usize = 1;
+    const IMC_GETOPENSTATUS: usize = 5;
+    let lang = lang_id(current_hkl());
+    if !types_with_ime(lang) {
+        return None;
+    }
+    // SAFETY: plain queries; a window that is gone or hangs only fails.
+    let ime = unsafe { ImmGetDefaultIMEWnd(GetForegroundWindow()) };
+    if ime.is_invalid() {
+        return None;
+    }
+    let ask = |what: usize| {
+        let mut got = 0usize;
+        let sent = unsafe { SendMessageTimeoutW(ime, WM_IME_CONTROL, WPARAM(what), LPARAM(0), SMTO_ABORTIFHUNG, IME_WAIT_MS, Some(&mut got)) };
+        (sent.0 != 0).then_some(got)
+    };
+    Some(mode_text(lang, ask(IMC_GETOPENSTATUS)? != 0, ask(IMC_GETCONVERSIONMODE)? as u32))
+}
+
+/// The longest the dock waits for the app in front to answer.
+const IME_WAIT_MS: u32 = 30;
+const CHINESE: u16 = 0x04;
+const JAPANESE: u16 = 0x11;
+const KOREAN: u16 = 0x12;
+
+/// Whether the language's keyboards type through an input method.
+pub fn types_with_ime(lang: u16) -> bool {
+    matches!(lang & 0x3FF, CHINESE | JAPANESE | KOREAN)
+}
+
+fn mode_text(lang: u16, open: bool, conversion: u32) -> &'static str {
+    const NATIVE: u32 = 1;
+    const KATAKANA: u32 = 2;
+    let native = open && conversion & NATIVE != 0;
+    match (lang & 0x3FF, native) {
+        (CHINESE, true) => "中",
+        (CHINESE, false) => "英",
+        (JAPANESE, true) if conversion & KATAKANA != 0 => "カ",
+        (JAPANESE, true) => "あ",
+        (KOREAN, true) => "가",
+        _ => "A",
+    }
+}
+
+/// The mode large, the language under it; either one alone stands alone.
+pub fn with_mode(label: Option<LangLabel>, mode: Option<&str>) -> Option<LangLabel> {
+    match mode {
+        Some(m) => Some(LangLabel { lang: m.into(), region: label.map(|l| l.lang).unwrap_or_default() }),
+        None => label,
     }
 }
 
 /// Every installed layout, in Windows' order.
 pub fn installed() -> Vec<Layout> {
-    let mut all = vec![HKL::default(); layouts()];
-    // SAFETY: the buffer is as long as Windows said.
-    let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) }.max(0) as usize;
-    all.truncate(n);
-    let rows = all
+    let rows = installed_hkls()
         .into_iter()
-        .map(|h| h.0 as isize)
         .map(|hkl| (hkl, locale_info(hkl, LOCALE_SLOCALIZEDDISPLAYNAME).unwrap_or_else(|| format!("{:04X}", hkl & 0xFFFF))))
         .collect();
     distinct(rows, keyboard_name)
@@ -145,17 +164,35 @@ pub fn installed() -> Vec<Layout> {
 
 /// The layouts with their names; layouts sharing a language name also say
 /// their keyboard (`keyboard`), as Windows' own switcher does (#60).
-fn distinct(rows: Vec<(isize, String)>, keyboard: impl Fn(isize) -> Option<String>) -> Vec<Layout> {
-    let shared = |name: &str| rows.iter().filter(|(_, n)| n == name).count() > 1;
-    rows.iter()
-        .map(|(hkl, name)| {
-            let name = match shared(name).then(|| keyboard(*hkl)).flatten() {
-                Some(k) => format!("{name} \u{b7} {k}"),
-                None => name.clone(),
+fn distinct(mut rows: Vec<(isize, String)>, keyboard: impl Fn(isize) -> Option<String>) -> Vec<Layout> {
+    let mut seen = HashSet::new();
+    rows.retain(|(hkl, _)| seen.insert(*hkl));
+
+    let shared = shared_names(&rows);
+    for ((hkl, name), shared) in rows.iter_mut().zip(shared) {
+        if shared && let Some(k) = keyboard(*hkl) {
+            *name = format!("{name} \u{b7} {k}");
+        }
+    }
+
+    // Keyboard names can be missing or the same for different layouts.
+    let collisions = shared_names(&rows);
+    rows.into_iter()
+        .zip(collisions)
+        .map(|((hkl, name), collides)| {
+            let name = if collides {
+                format!("{name} \u{b7} {:04X}", (hkl as usize >> 16) & 0xFFFF)
+            } else {
+                name
             };
-            Layout { hkl: *hkl, name }
+            Layout { hkl, name }
         })
         .collect()
+}
+
+/// Check all names before changing any of them.
+fn shared_names(rows: &[(isize, String)]) -> Vec<bool> {
+    rows.iter().map(|(hkl, name)| rows.iter().any(|(other, n)| other != hkl && n == name)).collect()
 }
 
 /// Where a layout's keyboard is described, under Windows' keyboard layouts.
@@ -285,17 +322,20 @@ fn locale_info(hkl: isize, what: u32) -> Option<String> {
 mod tests {
     use super::*;
 
+    const US: isize = 0x0409_0409;
+    const DVORAK: isize = 0xF002_0409u32 as i32 as isize;
+
     /// Live check (run with --ignored): every installed layout's keyboard
     /// is named. Prints counts only.
     #[test]
     #[ignore]
     fn live_lang_names_every_keyboard() {
-        let mut all = vec![HKL::default(); layouts()];
-        let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) }.max(0) as usize;
-        let named = all[..n].iter().filter(|h| keyboard_name(h.0 as isize).is_some()).count();
+        let all = installed_hkls();
+        let n = all.len();
+        let named = all.iter().filter(|&&hkl| keyboard_name(hkl).is_some()).count();
         // The US keyboard and a Dvorak variant are on every Windows.
-        let us = keyboard_name(0x0409_0409).is_some();
-        let dvorak = keyboard_name(0xF002_0409u32 as i32 as isize).is_some();
+        let us = keyboard_name(US).is_some();
+        let dvorak = keyboard_name(DVORAK).is_some();
         println!("layouts {n} named {named} us {us} dvorak {dvorak}");
         assert!(us && dvorak);
     }
@@ -309,17 +349,71 @@ mod tests {
     }
 
     #[test]
+    fn each_layout_is_kept_once_in_the_order_it_first_appears() {
+        assert_eq!(dedupe_hkls(vec![US, US]), [US]);
+        assert_eq!(dedupe_hkls(vec![DVORAK, US, DVORAK, US]), [DVORAK, US]);
+        let rows = vec![(US, "English".into()), (2, "Arabic".into()), (US, "English".into()), (2, "Other".into())];
+        let all = distinct(rows, |_| panic!("one layout per language"));
+        assert_eq!(all, [Layout { hkl: US, name: "English".into() }, Layout { hkl: 2, name: "Arabic".into() }]);
+    }
+
+    #[test]
+    fn us_and_dvorak_keep_their_keyboard_names_even_with_the_same_language_id() {
+        let rows = vec![(US, "English".into()), (DVORAK, "English".into())];
+        let all = distinct(rows, |hkl| Some(if hkl == US { "US" } else { "Dvorak" }.into()));
+        assert_eq!(all, [
+            Layout { hkl: US, name: "English · US".into() },
+            Layout { hkl: DVORAK, name: "English · Dvorak".into() },
+        ]);
+    }
+
+    #[test]
     fn layouts_sharing_a_language_are_told_apart_by_their_keyboard() {
         // #60: two English (United States) and two Arabic (Tunisia) layouts.
         let rows = vec![(1, "English (United States)".to_string()), (2, "Arabic (Tunisia)".into()), (3, "English (United States)".into()), (4, "Arabic (Tunisia)".into())];
         let keyboard = |h: isize| Some(["US", "Arabic (101)", "French", "French"][h as usize - 1].to_string());
         let names: Vec<String> = distinct(rows, keyboard).into_iter().map(|l| l.name).collect();
         assert_eq!(names, ["English (United States) · US", "Arabic (Tunisia) · Arabic (101)", "English (United States) · French", "Arabic (Tunisia) · French"]);
-        // One layout per language: just the language, and no keyboard looked up.
+    }
+
+    #[test]
+    fn one_layout_per_language_needs_no_keyboard_lookup() {
         let one = distinct(vec![(1, "English (United States)".to_string()), (2, "Arabic (Tunisia)".into())], |_| panic!("not needed"));
         assert_eq!(one.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["English (United States)", "Arabic (Tunisia)"]);
-        // No keyboard name found: the language alone.
-        assert_eq!(distinct(vec![(1, "X".to_string()), (2, "X".into())], |_| None)[0].name, "X");
+    }
+
+    #[test]
+    fn missing_keyboard_names_are_told_apart_by_the_high_word() {
+        let rows = vec![(DVORAK, "English".into()), (US, "English".into())];
+        let all = distinct(rows, |_| None);
+        assert_eq!(all[0].name, "English · F002");
+        assert_eq!(all[1].name, "English · 0409");
+    }
+
+    #[test]
+    fn only_names_that_still_match_get_the_high_word() {
+        let rows = vec![(US, "English".into()), (0x040C_0409, "English".into()), (DVORAK, "English".into())];
+        let all = distinct(rows, |hkl| Some(if hkl == 0x040C_0409 { "French" } else { "Standard" }.into()));
+        assert_eq!(all[0].name, "English · Standard · 0409");
+        assert_eq!(all[1].name, "English · French");
+        assert_eq!(all[2].name, "English · Standard · F002");
+    }
+
+    #[test]
+    fn the_mode_of_an_input_method_is_one_sign() {
+        assert_eq!([mode_text(0x0804, true, 1025), mode_text(0x0804, true, 1024), mode_text(0x0404, false, 1)], ["中", "英", "英"]);
+        assert_eq!([mode_text(0x0411, true, 9), mode_text(0x0411, true, 11), mode_text(0x0411, false, 9)], ["あ", "カ", "A"]);
+        assert_eq!([mode_text(0x0412, true, 1), mode_text(0x0412, true, 0)], ["가", "A"]);
+        assert!(types_with_ime(0x0804) && !types_with_ime(0x0409));
+    }
+
+    #[test]
+    fn the_mode_stands_over_the_language_or_alone() {
+        let zho = label("zho", "cn");
+        assert_eq!(with_mode(zho.clone(), Some("中")), Some(LangLabel { lang: "中".into(), region: "ZHO".into() }));
+        assert_eq!(with_mode(None, Some("英")), Some(LangLabel { lang: "英".into(), region: String::new() }));
+        assert_eq!(with_mode(zho.clone(), None), zho);
+        assert_eq!(with_mode(None, None), None);
     }
 
     #[test]
@@ -334,30 +428,6 @@ mod tests {
         assert_eq!(label("eng", "IN"), Some(LangLabel { lang: "ENG".into(), region: "IN".into() }));
         assert_eq!(label(" hin ", ""), Some(LangLabel { lang: "HIN".into(), region: String::new() }));
         assert_eq!(label("", "US"), None);
-    }
-
-    #[test]
-    fn chinese_layouts_show_the_input_mode_as_one_centred_character() {
-        assert!(is_chinese(0x0804_0804));
-        assert!(is_chinese(0xE020_0804u32 as i32 as isize));
-        assert!(is_chinese(0x0404_0404));
-        assert!(!is_chinese(0x0409_0409));
-
-        assert_eq!(chinese_label(IME_CMODE_NATIVE.0), LangLabel { lang: "中".into(), region: String::new() });
-        assert_eq!(chinese_label(0), LangLabel { lang: "英".into(), region: String::new() });
-        assert_eq!(chinese_label(IME_CMODE_NATIVE.0 | 0x10), LangLabel { lang: "中".into(), region: String::new() });
-    }
-
-    #[test]
-    fn a_chinese_layout_uses_the_ime_mode_and_falls_back_when_it_is_unknown() {
-        let chinese = 0x0804_0804;
-        let english = 0x0409_0409;
-        assert_eq!(label_for(chinese, Some(IME_CMODE_NATIVE.0)), Some(LangLabel { lang: "中".into(), region: String::new() }));
-        assert_eq!(label_for(chinese, Some(0)), Some(LangLabel { lang: "英".into(), region: String::new() }));
-        let fallback = label_for(chinese, None).expect("the locale label");
-        assert_eq!(fallback.lang.len(), 3);
-        assert_eq!(fallback.region.len(), 2);
-        assert_eq!(label_for(english, Some(IME_CMODE_NATIVE.0)), label("eng", "US"));
     }
 
     #[test]
@@ -381,16 +451,5 @@ mod tests {
     fn live_lang_reads_the_current_language() {
         let l = current();
         println!("layouts={} current_found={} has_region={}", layouts(), l.is_some(), l.is_some_and(|l| !l.region.is_empty()));
-    }
-
-    /// Live check (run with --ignored): whether the current IME's mode can be read.
-    /// Prints only booleans and counts.
-    #[test]
-    #[ignore]
-    fn live_lang_reads_the_chinese_input_mode() {
-        let hkl = current_hkl();
-        let window = unsafe { GetForegroundWindow() };
-        let mode = conversion_mode(window, hkl);
-        println!("chinese={} mode_read={} native={}", is_chinese(hkl), mode.is_some(), mode.is_some_and(|m| m & IME_CMODE_NATIVE.0 != 0));
     }
 }

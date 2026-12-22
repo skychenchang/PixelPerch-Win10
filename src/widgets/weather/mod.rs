@@ -281,6 +281,16 @@ pub fn answer(req: &Request, now: u64) -> Result<Report, Trouble> {
     }
 }
 
+/// Looks for the places called `asked`; `AppEvent::Places` brings what to
+/// call each. Only Open-Meteo asks which of several towns of that name.
+pub fn find(asked: String, source: WeatherSource, tx: EventSender) {
+    if source == WeatherSource::OpenMeteo {
+        open_meteo::find(asked, tx);
+    } else {
+        tx.send(AppEvent::Places { asked: asked.clone(), names: vec![asked] });
+    }
+}
+
 /// Asks in the background; `AppEvent::Weather` brings the answer.
 pub fn fetch(req: Request, tx: EventSender) {
     crate::net::spawn("weather", move || {

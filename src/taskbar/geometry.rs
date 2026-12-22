@@ -60,13 +60,19 @@ pub fn reserve_rect(monitor: RectI, scale: f32, thick_dip: f32, gap_dip: f32, si
 }
 
 /// The dock window: `gap_dip` in from the screen-edge side of `area`,
-/// centred along it, and never longer than it.
-pub fn dock_rect(area: RectI, scale: f32, thick_dip: f32, gap_dip: f32, len_dip: f32, side: Side) -> RectI {
+/// centred along it, and never longer than it. Down a side with `top` it
+/// sits at the top instead, `gap_dip` below it, so growing apps extend it
+/// downwards and no gap opens above.
+pub fn dock_rect(area: RectI, scale: f32, thick_dip: f32, gap_dip: f32, len_dip: f32, side: Side, top: bool) -> RectI {
     let px = |d: f32| (d * scale).round() as i32;
     let (t, g) = (px(thick_dip), px(gap_dip));
     let span = if side.is_vertical() { area.bottom - area.top } else { area.right - area.left };
     let len = px(len_dip).min(span);
-    let a = if side.is_vertical() { area.top } else { area.left } + (span - len) / 2;
+    let a = if side.is_vertical() && top {
+        area.top + g
+    } else {
+        (if side.is_vertical() { area.top } else { area.left }) + (span - len) / 2
+    };
     match side {
         Side::Bottom => RectI { left: a, top: area.bottom - g - t, right: a + len, bottom: area.bottom - g },
         Side::Top => RectI { left: a, top: area.top + g, right: a + len, bottom: area.top + g + t },
@@ -135,16 +141,18 @@ pub fn beside(anchor: RectI, w: i32, h: i32, screen: RectI, gap: i32, side: Side
 }
 
 /// Where a panel (Windows' Search) goes to stay `gap` px clear of a dock
-/// along `side` in `area`: its new top-left, or None when it is clear.
-pub fn clear_of(panel: RectI, area: RectI, side: Side, gap: i32) -> Option<(i32, i32)> {
+/// along `side` in `area`: its new top-left, or None when it is clear. One
+/// too large for the room beside the dock keeps its near edge on `screen`,
+/// so it isn't cut off there (#277).
+pub fn clear_of(panel: RectI, area: RectI, screen: RectI, side: Side, gap: i32) -> Option<(i32, i32)> {
     let across = |a0: i32, a1: i32, b0: i32, b1: i32| a0 < b1 && b0 < a1;
     let (w, h) = (panel.right - panel.left, panel.bottom - panel.top);
     let (x, y) = (panel.left, panel.top);
     let spot = match side {
-        Side::Bottom if across(panel.left, panel.right, area.left, area.right) => (x, y.min(area.top - gap - h)),
-        Side::Top if across(panel.left, panel.right, area.left, area.right) => (x, y.max(area.bottom + gap)),
-        Side::Left if across(panel.top, panel.bottom, area.top, area.bottom) => (x.max(area.right + gap), y),
-        Side::Right if across(panel.top, panel.bottom, area.top, area.bottom) => (x.min(area.left - gap - w), y),
+        Side::Bottom if across(panel.left, panel.right, area.left, area.right) => (x, y.min(area.top - gap - h).max(screen.top)),
+        Side::Top if across(panel.left, panel.right, area.left, area.right) => (x, y.max(area.bottom + gap).min(screen.bottom - h).max(screen.top)),
+        Side::Left if across(panel.top, panel.bottom, area.top, area.bottom) => (x.max(area.right + gap).min(screen.right - w).max(screen.left), y),
+        Side::Right if across(panel.top, panel.bottom, area.top, area.bottom) => (x.min(area.left - gap - w).max(screen.left), y),
         _ => (x, y),
     };
     (spot != (x, y)).then_some(spot)
@@ -158,16 +166,22 @@ mod tests {
         use crate::layout::RectI;
         let r = |left, top, right, bottom| RectI { left, top, right, bottom };
         let search = r(0, 142, 1000, 1080);
+        let screen = r(0, 0, 1920, 1080);
         // A dock along the bottom, 70 px of room.
-        assert_eq!(clear_of(search, r(0, 1010, 1920, 1080), Side::Bottom, 10), Some((0, 62)));
+        assert_eq!(clear_of(search, r(0, 1010, 1920, 1080), screen, Side::Bottom, 10), Some((0, 62)));
         // Already above it, or beside it: stays.
-        assert_eq!(clear_of(r(0, 62, 1000, 1000), r(0, 1010, 1920, 1080), Side::Bottom, 10), None);
-        assert_eq!(clear_of(search, r(1200, 1010, 1900, 1080), Side::Bottom, 10), None);
+        assert_eq!(clear_of(r(0, 62, 1000, 1000), r(0, 1010, 1920, 1080), screen, Side::Bottom, 10), None);
+        assert_eq!(clear_of(search, r(1200, 1010, 1900, 1080), screen, Side::Bottom, 10), None);
         // Docks on the other edges push it the other ways.
-        assert_eq!(clear_of(search, r(0, 0, 1920, 60), Side::Top, 10), None, "below a top dock already");
-        assert_eq!(clear_of(r(0, 0, 1000, 938), r(0, 0, 1920, 60), Side::Top, 10), Some((0, 70)));
-        assert_eq!(clear_of(search, r(0, 0, 60, 1080), Side::Left, 10), Some((70, 142)));
-        assert_eq!(clear_of(r(1000, 142, 1920, 1080), r(1860, 0, 1920, 1080), Side::Right, 10), Some((930, 142)));
+        assert_eq!(clear_of(search, r(0, 0, 1920, 60), screen, Side::Top, 10), None, "below a top dock already");
+        assert_eq!(clear_of(r(0, 0, 1000, 938), r(0, 0, 1920, 60), screen, Side::Top, 10), Some((0, 70)));
+        assert_eq!(clear_of(search, r(0, 0, 60, 1080), screen, Side::Left, 10), Some((70, 142)));
+        assert_eq!(clear_of(r(1000, 142, 1920, 1080), r(1860, 0, 1920, 1080), screen, Side::Right, 10), Some((930, 142)));
+        // As wide as the screen (#277): it isn't pushed past the far edge, and comes back from there.
+        let right = r(1860, 0, 1920, 1080);
+        assert_eq!(clear_of(r(0, 0, 1920, 1080), right, screen, Side::Right, 10), None);
+        assert_eq!(clear_of(r(-70, 0, 1850, 1080), right, screen, Side::Right, 10), Some((0, 0)));
+        assert_eq!(clear_of(r(0, 0, 1920, 1080), r(0, 0, 60, 1080), screen, Side::Left, 10), None);
     }
 
     use super::*;
@@ -210,10 +224,11 @@ mod tests {
     }
 
     #[test]
-    fn dock_floats_in_the_middle_of_its_side() {
+    fn dock_floats_in_the_middle_of_its_bottom_and_at_the_top_of_its_side_when_asked() {
         let m = RectI { left: 0, top: 0, right: 1920, bottom: 1080 };
-        assert_eq!(dock_rect(m, 1.25, 48.0, 8.0, 400.0, Side::Bottom), RectI { left: 710, top: 1010, right: 1210, bottom: 1070 });
-        assert_eq!(dock_rect(m, 1.25, 48.0, 8.0, 400.0, Side::Left), RectI { left: 10, top: 290, right: 70, bottom: 790 });
+        assert_eq!(dock_rect(m, 1.25, 48.0, 8.0, 400.0, Side::Bottom, true), RectI { left: 710, top: 1010, right: 1210, bottom: 1070 });
+        assert_eq!(dock_rect(m, 1.25, 48.0, 8.0, 400.0, Side::Left, true), RectI { left: 10, top: 10, right: 70, bottom: 510 });
+        assert_eq!(dock_rect(m, 1.25, 48.0, 8.0, 400.0, Side::Left, false), RectI { left: 10, top: 290, right: 70, bottom: 790 });
     }
 
     #[test]

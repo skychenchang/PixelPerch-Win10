@@ -32,6 +32,7 @@ use crate::render::device::RenderDevice;
 use crate::settings::widgets::{self, switch};
 use crate::settings::window::{aurora, glass, raise};
 use crate::ui::painter::{Align, Painter, TextCache, TextStyle, draw_on};
+use crate::winver;
 
 const CLASS: PCWSTR = w!("PixelPerchSetup");
 const W: f32 = 520.0;
@@ -63,8 +64,13 @@ pub enum Page {
 
 impl Page {
     pub fn install() -> Page {
-        if !crate::support::supported() {
-            return Page::Trouble(tr("PixelPerch needs Windows 10 version 2004 or later.").into());
+        Self::install_on(winver::build())
+    }
+
+    /// The install page for a Windows of `build`, or why there is none.
+    pub fn install_on(build: u32) -> Page {
+        if build < winver::OLDEST {
+            return Page::Trouble(tr("PixelPerch needs Windows 11, or Windows 10 version 2004 or later.").into());
         }
         Page::Install { dir: install::default_dir(), notifications: true }
     }
@@ -367,7 +373,7 @@ impl Win {
 
     fn redraw(&mut self) {
         let mut hits = Vec::new();
-        let blur = crate::render::transparency_enabled() && crate::render::mica_enabled();
+        let blur = crate::render::blur_behind();
         let res = draw_on(&self.surface, &self.dev.dwrite, &self.text, &theme(), self.scale, |p| {
             if !blur {
                 aurora(p, W, H);
@@ -499,6 +505,20 @@ mod tests {
     fn the_app_runs_even_without_notifications() {
         assert!(matches!(installed_page(Ok(Some(Outcome::Failed("no".into())))), Page::Done(_, t) if t.contains("no. You can do it later")));
         assert!(matches!(installed_page(Err("full".into())), Page::Trouble(t) if t == "full"));
-        assert!(crate::support::windows_build() >= 10000);
+    }
+
+    #[test]
+    fn an_older_windows_is_told_what_it_needs() {
+        let told = tr("PixelPerch needs Windows 11, or Windows 10 version 2004 or later.");
+        for build in [0, 10240, 17763, 18362, 19040] {
+            assert!(matches!(Page::install_on(build), Page::Trouble(t) if t == told), "{build}");
+        }
+    }
+
+    #[test]
+    fn windows_10_version_2004_and_every_later_windows_can_install() {
+        for build in [19041, 19044, 22000, 22631, 26100] {
+            assert!(matches!(Page::install_on(build), Page::Install { notifications: true, .. }), "{build}");
+        }
     }
 }
