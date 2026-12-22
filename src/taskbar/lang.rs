@@ -10,18 +10,20 @@ use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_FORSESSION, TF_PROFILETYPE_KEYBOARDLAYOUT,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, WM_INPUTLANGCHANGEREQUEST};
+use windows::Win32::UI::Input::Ime::{IME_CMODE_NATIVE, ImmGetDefaultIMEWnd};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_IME_CONTROL, WM_INPUTLANGCHANGEREQUEST};
 use windows::Win32::UI::Shell::SHLoadIndirectString;
 use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, Result};
 
 use crate::log;
 
-/// What the dock shows: the language over its region, as Windows' taskbar does.
+/// What the dock shows: Chinese input mode ("中"/"英"), or the language over
+/// its region as Windows' taskbar does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LangLabel {
-    /// Three letters, such as "ENG".
+    /// Three letters such as "ENG", or one character such as "中".
     pub lang: String,
-    /// Two letters, such as "IN"; empty when Windows gives none.
+    /// Two letters such as "IN"; empty for Chinese input mode or when Windows gives none.
     pub region: String,
 }
 
@@ -44,6 +46,62 @@ pub fn label(lang: &str, region: &str) -> Option<LangLabel> {
     (!lang.is_empty()).then(|| LangLabel { lang, region: region.trim().to_uppercase() })
 }
 
+/// IMC_GETCONVERSIONMODE from IMM; the windows crate currently omits it.
+const IMC_GETCONVERSIONMODE: usize = 1;
+/// The query only feeds a visual label; don't hold the UI thread on a busy IME.
+const IME_QUERY_TIMEOUT_MS: u32 = 50;
+
+/// Whether `hkl` uses a Chinese language ID.
+fn is_chinese(hkl: isize) -> bool {
+    lang_id(hkl) & 0x03FF == 0x0004
+}
+
+/// Windows' Chinese input-mode label: native mode is "中", otherwise "英".
+fn chinese_label(conversion_mode: u32) -> LangLabel {
+    LangLabel {
+        lang: if conversion_mode & IME_CMODE_NATIVE.0 != 0 { "中" } else { "英" }.into(),
+        region: String::new(),
+    }
+}
+
+/// The dock label for `hkl`, using the IME's conversion mode when available.
+fn label_for(hkl: isize, conversion_mode: Option<u32>) -> Option<LangLabel> {
+    if is_chinese(hkl) {
+        if let Some(mode) = conversion_mode {
+            return Some(chinese_label(mode));
+        }
+    }
+    label(&locale_info(hkl, LOCALE_SISO639LANGNAME2)?, &locale_info(hkl, LOCALE_SISO3166CTRYNAME).unwrap_or_default())
+}
+
+#[cfg(any(windows, test))]
+/// The default IME window's conversion mode for `window`: `None` when this is
+/// not a Chinese layout, no IME window exists, or the bounded query fails.
+fn conversion_mode(window: HWND, hkl: isize) -> Option<u32> {
+    if !is_chinese(hkl) {
+        return None;
+    }
+    // SAFETY: plain handle query; the handle is not owned or freed here.
+    let ime = unsafe { ImmGetDefaultIMEWnd(window) };
+    if ime.is_invalid() {
+        return None;
+    }
+    let mut mode = 0usize;
+    // SAFETY: `mode` outlives the call, and the timeout bounds a busy IME's delay.
+    let ok = unsafe {
+        SendMessageTimeoutW(
+            ime,
+            WM_IME_CONTROL,
+            WPARAM(IMC_GETCONVERSIONMODE),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            IME_QUERY_TIMEOUT_MS,
+            Some(&mut mode),
+        )
+    };
+    (ok.0 != 0).then_some(mode as u32)
+}
+
 /// Shown whenever switched on and Windows reports a current keyboard layout.
 /// A single input method is still useful feedback (for example "中" or "英").
 pub fn worth_showing(on: bool, layouts: usize) -> bool {
@@ -63,7 +121,12 @@ pub fn current_hkl() -> isize {
 
 /// The language typed in the window in front.
 pub fn current() -> Option<LangLabel> {
-    label(&locale_info(current_hkl(), LOCALE_SISO639LANGNAME2)?, &locale_info(current_hkl(), LOCALE_SISO3166CTRYNAME).unwrap_or_default())
+    // SAFETY: plain window and thread queries.
+    unsafe {
+        let front = GetForegroundWindow();
+        let hkl = GetKeyboardLayout(GetWindowThreadProcessId(front, None)).0 as isize;
+        label_for(hkl, conversion_mode(front, hkl))
+    }
 }
 
 /// Every installed layout, in Windows' order.
@@ -274,6 +337,30 @@ mod tests {
     }
 
     #[test]
+    fn chinese_layouts_show_the_input_mode_as_one_centred_character() {
+        assert!(is_chinese(0x0804_0804));
+        assert!(is_chinese(0xE020_0804u32 as i32 as isize));
+        assert!(is_chinese(0x0404_0404));
+        assert!(!is_chinese(0x0409_0409));
+
+        assert_eq!(chinese_label(IME_CMODE_NATIVE.0), LangLabel { lang: "中".into(), region: String::new() });
+        assert_eq!(chinese_label(0), LangLabel { lang: "英".into(), region: String::new() });
+        assert_eq!(chinese_label(IME_CMODE_NATIVE.0 | 0x10), LangLabel { lang: "中".into(), region: String::new() });
+    }
+
+    #[test]
+    fn a_chinese_layout_uses_the_ime_mode_and_falls_back_when_it_is_unknown() {
+        let chinese = 0x0804_0804;
+        let english = 0x0409_0409;
+        assert_eq!(label_for(chinese, Some(IME_CMODE_NATIVE.0)), Some(LangLabel { lang: "中".into(), region: String::new() }));
+        assert_eq!(label_for(chinese, Some(0)), Some(LangLabel { lang: "英".into(), region: String::new() }));
+        let fallback = label_for(chinese, None).expect("the locale label");
+        assert_eq!(fallback.lang.len(), 3);
+        assert_eq!(fallback.region.len(), 2);
+        assert_eq!(label_for(english, Some(IME_CMODE_NATIVE.0)), label("eng", "US"));
+    }
+
+    #[test]
     fn the_menu_lists_every_layout_in_order_and_marks_the_current_one() {
         let all = [Layout { hkl: 1, name: "English (India)".into() }, Layout { hkl: 2, name: "Hindi (India)".into() }];
         assert_eq!(rows(&all, 2), vec![(1, "English (India)".to_string(), false), (2, "Hindi (India)".to_string(), true)]);
@@ -294,5 +381,16 @@ mod tests {
     fn live_lang_reads_the_current_language() {
         let l = current();
         println!("layouts={} current_found={} has_region={}", layouts(), l.is_some(), l.is_some_and(|l| !l.region.is_empty()));
+    }
+
+    /// Live check (run with --ignored): whether the current IME's mode can be read.
+    /// Prints only booleans and counts.
+    #[test]
+    #[ignore]
+    fn live_lang_reads_the_chinese_input_mode() {
+        let hkl = current_hkl();
+        let window = unsafe { GetForegroundWindow() };
+        let mode = conversion_mode(window, hkl);
+        println!("chinese={} mode_read={} native={}", is_chinese(hkl), mode.is_some(), mode.is_some_and(|m| m & IME_CMODE_NATIVE.0 != 0));
     }
 }

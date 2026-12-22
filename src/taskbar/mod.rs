@@ -62,11 +62,11 @@ use std::collections::{HashMap, VecDeque};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Power::{HPOWERNOTIFY, RegisterPowerSettingNotification, UnregisterPowerSettingNotification};
 use windows::Win32::System::SystemServices::{GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, MK_LBUTTON};
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, TRACKMOUSEEVENT_FLAGS, TrackMouseEvent, VK_LWIN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_HOVER, TME_LEAVE, TRACKMOUSEEVENT, TRACKMOUSEEVENT_FLAGS, TrackMouseEvent, VK_LWIN};
 
 use windows::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_WINDOW_HANDLE, HSHELL_GETMINRECT, HWND_BROADCAST, KillTimer, PBT_POWERSETTINGCHANGE, PostMessageW, RegisterWindowMessageW, SPI_SETWORKAREA, SetTimer, WM_CLOSE, WM_SETTINGCHANGE, WM_LBUTTONUP, WM_MBUTTONUP,
-    WM_CAPTURECHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_POWERBROADCAST, WM_RBUTTONUP, WM_TIMER,
+    WM_CAPTURECHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER,
 };
 
 use windows::core::w;
@@ -237,6 +237,15 @@ fn right_menu(hit: Option<BarHit>) -> RightMenu {
     }
 }
 
+/// The part a right click is about: where the button went down on this bar,
+/// else where it came up. A tiny drift while pressing can't lose the menu.
+fn right_hit(pressed: Option<(usize, Option<BarHit>)>, bar: usize, released: Option<BarHit>) -> Option<BarHit> {
+    match pressed {
+        Some((b, hit)) if b == bar => hit,
+        _ => released,
+    }
+}
+
 /// Explorer's taskbar may have changed: it is new, or the space it holds is.
 fn is_explorer_news(msg: u32, wp: WPARAM) -> bool {
     (msg != 0 && msg == CREATED_MSG.with(|m| *m))
@@ -335,6 +344,9 @@ struct Host {
     number_keys: Option<numkeys::NumberKeys>,
     /// A Windows language switch was just pressed; re-read after release.
     lang_followups: LangFollowUps,
+    /// Where the right button went down: bar and the part under it. The
+    /// release can wander a little or lose its message; the press decides.
+    right_press: Option<(usize, Option<BarHit>)>,
 }
 
 /// Runs `f` on the host unless it is already running; `None` when busy.
@@ -581,6 +593,7 @@ impl Host {
             over: drop::DragOver::default(),
             number_keys: None,
             lang_followups: LangFollowUps::default(),
+            right_press: None,
         };
         if mode == Mode::Real {
             // The watchdog first: from the moment Windows' bar is hidden,
@@ -1317,6 +1330,7 @@ impl Host {
             WM_LBUTTONUP if self.end_press() => {}
             WM_CAPTURECHANGED => {
                 self.end_press();
+                self.right_press = None;
             }
             WM_TIMER if wp.0 == TIMER_LOOK => self.on_look_timer(hwnd),
             WM_TIMER if wp.0 == TIMER_EXPLORER => self.on_explorer_timer(hwnd),
@@ -1338,7 +1352,7 @@ impl Host {
             WM_TIMER if wp.0 == tuck::TIMER_AWAY => self.on_away_timer(i),
             WM_MOUSEMOVE if self.bars[i].hiding.place() != Place::Out => self.on_edge_touch(i),
             // Clicks on the edge aren't clicks on the tucked dock's buttons.
-            WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MBUTTONUP | WM_RBUTTONUP if self.bars[i].hiding.place() != Place::Out => {}
+            WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MBUTTONUP if self.bars[i].hiding.place() != Place::Out => {}
             WM_LBUTTONDOWN => {
                 let (x, y) = point(lp);
                 self.quick_was_open = matches!(self.bars[i].hit(x, y), Some(BarHit::Battery | BarHit::Quick | BarHit::Sound)) && quick::is_open();
@@ -1394,10 +1408,30 @@ impl Host {
             }
             // Over the speaker the wheel always turns the volume, as on Windows' bar.
             WM_MOUSEWHEEL if self.cfg.wheel_volume || self.hover.is_some_and(|(_, p)| p == BarHit::Sound) => turn_volume((wp.0 >> 16) as u16 as i16),
+            // Capture the mouse while the right button is held, as Windows'
+            // own bar does: the release then reaches us even if the pointer
+            // drifts, and the part pressed opens its menu.
+            WM_RBUTTONDOWN => {
+                let (x, y) = point(lp);
+                self.right_press = Some((i, self.bars[i].hit(x, y)));
+                unsafe {
+                    SetCapture(self.bars[i].hwnd);
+                }
+            }
             WM_RBUTTONUP => {
                 self.tip.hide();
                 let (x, y) = point(lp);
-                match right_menu(self.bars[i].hit(x, y)) {
+                let pressed = self.right_press.take();
+                if pressed.is_some() {
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
+                }
+                let hit = right_hit(pressed, i, self.bars[i].hit(x, y));
+                if self.bars[i].hiding.place() != Place::Out {
+                    return Some(LRESULT(0));
+                }
+                match right_menu(hit) {
                     RightMenu::WinX => send_keys(&WIN_X),
                     RightMenu::Task(g) => self.task_menu(i, g),
                     RightMenu::Tray(k) => self.click_tray(i, k, msg),
@@ -1609,6 +1643,17 @@ mod tests {
         assert_eq!(right_menu(None), RightMenu::Dock, "an empty part keeps the dock's menu");
         assert_eq!(right_menu(Some(BarHit::Clock)), RightMenu::Dock);
         assert_eq!(WIN_X, [VK_LWIN.0, b'X' as u16]);
+    }
+
+    #[test]
+    fn a_right_click_keeps_the_part_it_went_down_on() {
+        // A tiny drift to a neighbouring part or outside the dock keeps the
+        // pressed app's menu instead of losing the click.
+        assert_eq!(right_hit(Some((0, Some(BarHit::Task(3)))), 0, Some(BarHit::Task(4))), Some(BarHit::Task(3)));
+        assert_eq!(right_hit(Some((0, Some(BarHit::Task(3)))), 0, None), Some(BarHit::Task(3)));
+        // Released on another bar (or with no press seen): use the release.
+        assert_eq!(right_hit(Some((0, Some(BarHit::Task(3)))), 1, Some(BarHit::Clock)), Some(BarHit::Clock));
+        assert_eq!(right_hit(None, 0, Some(BarHit::Start)), Some(BarHit::Start));
     }
 
     #[test]

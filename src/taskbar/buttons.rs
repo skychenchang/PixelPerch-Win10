@@ -657,7 +657,7 @@ impl Host {
         }
 
         let width = if has_jump { flyout::MENU_TASK_W } else { flyout::MENU_W };
-        self.toggle_menu(i, MenuOf::Task(key), items, anchor, width);
+        self.toggle_menu(i, MenuOf::Task(key), items, anchor, width, true);
     }
 
     /// The apps that didn't fit, with their icons; picking one acts like a
@@ -683,7 +683,7 @@ impl Host {
             ));
         }
         let anchor = self.bars[i].part_on_screen(BarHit::More);
-        self.toggle_menu(i, MenuOf::More, items, anchor, flyout::MENU_W);
+        self.toggle_menu(i, MenuOf::More, items, anchor, flyout::MENU_W, false);
     }
 
     /// The keyboard languages, the one in use in bold; picking one switches.
@@ -696,7 +696,7 @@ impl Host {
             .map(|(hkl, label, bold)| MenuItem::item(label, None, None, bold, MenuCmd::Language(hkl)))
             .collect();
         let anchor = self.bars[i].part_on_screen(BarHit::Lang);
-        self.toggle_menu(i, MenuOf::Lang, items, anchor, flyout::MENU_W);
+        self.toggle_menu(i, MenuOf::Lang, items, anchor, flyout::MENU_W, false);
     }
 
     /// Right click on the dock itself, at (`x`, `y`) in bar `i` (client px).
@@ -711,18 +711,19 @@ impl Host {
             .collect();
         let b = &self.bars[i];
         let anchor = geometry::pointer_anchor(b.rect, b.rect.left + x, b.rect.top + y, b.side.is_vertical());
-        self.toggle_menu(i, MenuOf::Dock, items, Some(anchor), flyout::MENU_W);
+        self.toggle_menu(i, MenuOf::Dock, items, Some(anchor), flyout::MENU_W, true);
     }
 
     /// Right click on a tray icon whose app can't be reached for its own menu.
     pub(super) fn silent_menu(&mut self, i: usize, icon: &Icon, anchor: Option<RectI>) {
         let open = MenuItem::item(tr("Open").into(), Some(GLYPH_OPEN), None, false, MenuCmd::Start(icon.exe.clone()));
-        self.toggle_menu(i, MenuOf::Tray(icon.id), vec![open], anchor, flyout::MENU_W);
+        self.toggle_menu(i, MenuOf::Tray(icon.id), vec![open], anchor, flyout::MENU_W, true);
     }
 
     /// Opens a glass menu beside `anchor`, or closes it when it's already
-    /// open (or only just closed).
-    fn toggle_menu(&mut self, i: usize, of: MenuOf, items: Vec<MenuItem>, anchor: Option<RectI>, width: f32) {
+    /// open (or only just closed). `fresh` (a right click) ignores the
+    /// just-closed guard, since the user asked for this menu on purpose.
+    fn toggle_menu(&mut self, i: usize, of: MenuOf, items: Vec<MenuItem>, anchor: Option<RectI>, width: f32, fresh: bool) {
         let Some(anchor) = anchor else { return };
         let kind = FlyoutKind::Menu(of);
         if let Some(f) = self.flyout.as_ref().filter(|f| f.flyout.kind == kind) {
@@ -733,7 +734,7 @@ impl Host {
             }
         }
         let last = self.last_close.as_ref().filter(|(_, b, _)| *b == i).map(|(k, _, t)| (k, *t));
-        if !flyout::should_reopen(last, &kind, now_ms()) {
+        if !fresh && !flyout::should_reopen(last, &kind, now_ms()) {
             return;
         }
         let kinds: Vec<MenuRowKind> = items.iter().map(|it| it.kind).collect();
