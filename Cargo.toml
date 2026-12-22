@@ -1,6 +1,6 @@
 [package]
 name = "pixelperch"
-version = "1.5.5"
+version = "1.6.0"
 authors = ["Rover1218"]
 description = "A light Dynamic-Island-style notch and dock for Windows 10 and Windows 11"
 license = "MIT"
